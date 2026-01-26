@@ -30,7 +30,7 @@ function GameWorld() {
 
   return (
     <>
-      <Sky sunPosition={[100, 100, 100]} turbidity={8} rayleigh={2} />
+      <Sky distance={5000} sunPosition={[100, 100, 100]} turbidity={8} rayleigh={2} />
       <ambientLight intensity={0.3} />
       <PlayerFollowLight playerRef={playerRef} />
       <Suspense fallback={null}>
@@ -48,7 +48,7 @@ export default function Scene() {
     <KeyboardControls map={keyMap}>
       <Canvas
         shadows
-        camera={{ position: [0, 10, 20], fov: 60 }}
+        camera={{ position: [0, 10, 20], fov: 60, near: 0.1, far: 10000 }}
         style={CANVAS_STYLE}
       >
         <GameWorld />

@@ -148,6 +148,7 @@ export function InfiniteGround({ playerRef }: InfiniteGroundProps) {
         args={[undefined, undefined, maxChunks]}
         material={gridMaterial}
         receiveShadow
+        frustumCulled={false}
       >
         <planeGeometry args={[CHUNK_SIZE, CHUNK_SIZE]} />
       </instancedMesh>
