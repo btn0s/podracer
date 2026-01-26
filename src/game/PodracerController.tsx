@@ -1,14 +1,31 @@
 "use client";
 
 import { RigidBody, BallCollider } from "@react-three/rapier";
-import { useRef } from "react";
+import { useRef, useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { Group } from "three";
+import { Vector3 } from "three";
+import { useInput } from "./hooks/useInput";
+import { Cable } from "./components/Cable";
+
+const LEFT_ENGINE_CABLE_ATTACH = new Vector3(-1.5, 0, 2);
+const RIGHT_ENGINE_CABLE_ATTACH = new Vector3(1.5, 0, 2);
+const COCKPIT_CABLE_ATTACH = new Vector3(0, 0, 3);
 
 export default function PodracerController() {
   const sphereRef = useRef<RapierRigidBody>(null);
   const meshGroupRef = useRef<Group>(null);
+  const input = useInput();
+
+  const leftCableStart = useMemo(() => COCKPIT_CABLE_ATTACH.clone(), []);
+  const leftCableEnd = useMemo(() => LEFT_ENGINE_CABLE_ATTACH.clone(), []);
+  const rightCableStart = useMemo(() => COCKPIT_CABLE_ATTACH.clone(), []);
+  const rightCableEnd = useMemo(() => RIGHT_ENGINE_CABLE_ATTACH.clone(), []);
+
+  useEffect(() => {
+    console.log("Input state:", input);
+  }, [input]);
 
   useFrame(() => {
     if (sphereRef.current && meshGroupRef.current) {
@@ -60,6 +77,20 @@ export default function PodracerController() {
           <boxGeometry args={[1, 0.5, 2]} />
           <meshStandardMaterial color="blue" />
         </mesh>
+
+        {/* Cables connecting cockpit to engines */}
+        <Cable
+          startPos={leftCableStart}
+          endPos={leftCableEnd}
+          segments={10}
+          radius={0.025}
+        />
+        <Cable
+          startPos={rightCableStart}
+          endPos={rightCableEnd}
+          segments={10}
+          radius={0.025}
+        />
       </group>
     </>
   );
