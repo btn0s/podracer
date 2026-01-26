@@ -18,22 +18,23 @@ const RIGHT_COCKPIT_CABLE_ATTACH = new Vector3(0.5, 0, 3.3);
 
 const RAY_DOWN = new Vector3(0, -1, 0);
 const GROUND_CHECK_DISTANCE = 1.5;
-const MESH_LERP_SPEED = 15;
+const MESH_LERP_SPEED = 25;
+const HOVER_HEIGHT = 1.0;
 
 const TUNING = {
-  acceleration: 200,
-  maxSpeed: 150,
-  turnSpeed: 1.5,
-  forwardDrag: 0.2,
-  lateralDrag: 4,
+  acceleration: 800,
+  maxSpeed: 400,
+  turnSpeed: 2.5,
+  forwardDrag: 0.15,
+  lateralDrag: 5,
   airControlMultiplier: 0.3,
 };
 
 const CAMERA = {
-  chaseDistance: 20,
-  chaseHeight: 8,
-  chaseLerpSpeed: 3,
-  returnDelay: 1.0,
+  chaseDistance: 28,
+  chaseHeight: 10,
+  chaseLerpSpeed: 4,
+  returnDelay: 0.8,
 };
 
 const VISUALS = {
@@ -45,14 +46,17 @@ interface PodracerControllerProps {
   sphereRadius?: number;
   cableSegments?: number;
   position?: [number, number, number];
+  physicsRef?: React.RefObject<RapierRigidBody | null>;
 }
 
 export default function PodracerController({
   sphereRadius = 1,
   cableSegments = 10,
-  position = [0, 2, 0],
+  position = [0, 3, 0],
+  physicsRef,
 }: PodracerControllerProps) {
-  const sphereRef = useRef<RapierRigidBody>(null);
+  const internalRef = useRef<RapierRigidBody>(null);
+  const sphereRef = physicsRef ?? internalRef;
   const meshGroupRef = useRef<Group>(null);
   const engineGroupRef = useRef<Group>(null);
   const orbitRef = useRef<OrbitControlsImpl>(null);
@@ -96,7 +100,7 @@ export default function PodracerController({
     const v = scratchVectors;
 
     const pos = sphere.translation();
-    v.targetPos.set(pos.x, pos.y, pos.z);
+    v.targetPos.set(pos.x, HOVER_HEIGHT, pos.z);
     const lerpFactor = Math.min(MESH_LERP_SPEED * delta, 1);
     mesh.position.lerp(v.targetPos, lerpFactor);
 
@@ -191,14 +195,14 @@ export default function PodracerController({
     const shouldChase =
       !isUserOrbiting.current && now - orbitEndTime.current > CAMERA.returnDelay;
 
-    v.smoothedLookAt.lerp(v.targetPos, CAMERA.chaseLerpSpeed * delta * 2);
+    v.smoothedLookAt.lerp(mesh.position, CAMERA.chaseLerpSpeed * delta * 3);
 
     if (shouldChase) {
       v.behindDir.set(sinH, 0, cosH);
       v.targetCamPos.set(
-        pos.x + v.behindDir.x * CAMERA.chaseDistance,
-        pos.y + CAMERA.chaseHeight,
-        pos.z + v.behindDir.z * CAMERA.chaseDistance
+        mesh.position.x + v.behindDir.x * CAMERA.chaseDistance,
+        HOVER_HEIGHT + CAMERA.chaseHeight,
+        mesh.position.z + v.behindDir.z * CAMERA.chaseDistance
       );
       state.camera.position.lerp(v.targetCamPos, CAMERA.chaseLerpSpeed * delta);
       state.camera.lookAt(v.smoothedLookAt);
@@ -236,9 +240,9 @@ export default function PodracerController({
         position={position}
         type="dynamic"
         colliders={false}
-        restitution={0.2}
-        friction={0.1}
-        linearDamping={0.5}
+        restitution={0}
+        friction={0.05}
+        linearDamping={0.3}
         angularDamping={10}
         lockRotations
         canSleep={false}
