@@ -2,6 +2,10 @@ import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
 
+const DEFAULT_GRAVITY = new Vector3(0, -9.8, 0);
+const MAX_DELTA = 0.033;
+const INITIAL_SAG_MULTIPLIER = 0.15;
+
 interface VerletPoint {
   position: Vector3;
   oldPosition: Vector3;
@@ -14,8 +18,6 @@ interface UseVerletCableOptions {
   gravity?: Vector3;
   constraintIterations?: number;
 }
-
-const DEFAULT_GRAVITY = new Vector3(0, -9.8, 0);
 
 export function useVerletCable(
   startRef: React.RefObject<Vector3>,
@@ -32,11 +34,18 @@ export function useVerletCable(
   const pointsRef = useRef<VerletPoint[]>([]);
   const initializedRef = useRef(false);
   const restLengthRef = useRef(0);
-
-  // Output positions for rendering
   const outputPositions = useRef<Vector3[]>([]);
 
-  // Initialize points when refs become available
+  const scratch = useMemo(
+    () => ({
+      velocity: new Vector3(),
+      gravityScaled: new Vector3(),
+      diff: new Vector3(),
+      offset: new Vector3(),
+    }),
+    []
+  );
+
   const initializePoints = (start: Vector3, end: Vector3) => {
     const points: VerletPoint[] = [];
     const totalLength = start.distanceTo(end);
@@ -45,8 +54,7 @@ export function useVerletCable(
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       const position = new Vector3().lerpVectors(start, end, t);
-      // Add slight sag to initial positions for natural look
-      const sagAmount = Math.sin(t * Math.PI) * 0.15;
+      const sagAmount = Math.sin(t * Math.PI) * INITIAL_SAG_MULTIPLIER;
       position.y -= sagAmount;
 
       points.push({
@@ -67,7 +75,6 @@ export function useVerletCable(
 
     if (!start || !end) return;
 
-    // Initialize on first valid frame
     if (!initializedRef.current) {
       initializePoints(start, end);
       return;
@@ -75,59 +82,52 @@ export function useVerletCable(
 
     const points = pointsRef.current;
     const restLength = restLengthRef.current;
+    const dt = Math.min(delta, MAX_DELTA);
+    const s = scratch;
 
-    // Clamp delta to prevent instability
-    const dt = Math.min(delta, 0.033);
-
-    // Update anchor points (first and last)
     points[0].position.copy(start);
     points[0].oldPosition.copy(start);
     points[segments].position.copy(end);
     points[segments].oldPosition.copy(end);
 
-    // Verlet integration for middle points
     for (let i = 1; i < segments; i++) {
       const point = points[i];
       if (point.locked) continue;
 
-      // Calculate velocity from position difference
-      const velocity = point.position.clone().sub(point.oldPosition);
-
-      // Store current position
+      s.velocity.subVectors(point.position, point.oldPosition);
       point.oldPosition.copy(point.position);
 
-      // Apply verlet: newPos = pos + velocity * damping + gravity * dt²
-      point.position.add(velocity.multiplyScalar(damping));
-      point.position.add(gravity.clone().multiplyScalar(dt * dt));
+      point.position.addScaledVector(s.velocity, damping);
+      s.gravityScaled.copy(gravity).multiplyScalar(dt * dt);
+      point.position.add(s.gravityScaled);
     }
 
-    // Constraint satisfaction - enforce segment lengths
     for (let iteration = 0; iteration < constraintIterations; iteration++) {
       for (let i = 0; i < segments; i++) {
         const p1 = points[i];
         const p2 = points[i + 1];
 
-        const diff = p2.position.clone().sub(p1.position);
-        const distance = diff.length();
+        s.diff.subVectors(p2.position, p1.position);
+        const distance = s.diff.length();
 
         if (distance === 0) continue;
 
         const correction = (distance - restLength) / distance;
-        const offset = diff.multiplyScalar(correction * 0.5);
+        s.offset.copy(s.diff).multiplyScalar(correction * 0.5);
 
-        // Apply correction based on locked status
         if (!p1.locked && !p2.locked) {
-          p1.position.add(offset);
-          p2.position.sub(offset);
+          p1.position.add(s.offset);
+          p2.position.sub(s.offset);
         } else if (!p1.locked) {
-          p1.position.add(offset.multiplyScalar(2));
+          s.offset.multiplyScalar(2);
+          p1.position.add(s.offset);
         } else if (!p2.locked) {
-          p2.position.sub(offset.multiplyScalar(2));
+          s.offset.multiplyScalar(2);
+          p2.position.sub(s.offset);
         }
       }
     }
 
-    // Update output positions
     for (let i = 0; i <= segments; i++) {
       outputPositions.current[i].copy(points[i].position);
     }

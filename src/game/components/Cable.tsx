@@ -1,10 +1,20 @@
 "use client";
 
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
-import { CatmullRomCurve3, Vector3, TubeGeometry } from "three";
+import {
+  CatmullRomCurve3,
+  Vector3,
+  TubeGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
+} from "three";
 import type { Mesh } from "three";
 import { useVerletCable } from "../hooks/useVerletCable";
+
+const TUBE_RADIAL_SEGMENTS = 8;
+const TUBE_CLOSED = false;
+const INITIAL_SAG_AMOUNT = 0.15;
 
 interface CableProps {
   startPos: Vector3;
@@ -26,6 +36,8 @@ export function Cable({
   roughness = 0.3,
 }: CableProps) {
   const meshRef = useRef<Mesh>(null);
+  const geometryRef = useRef<BufferGeometry | null>(null);
+  const curveRef = useRef<CatmullRomCurve3 | null>(null);
   const startRef = useRef<Vector3>(startPos);
   const endRef = useRef<Vector3>(endPos);
 
@@ -33,34 +45,111 @@ export function Cable({
   endRef.current = endPos;
 
   const cablePoints = useVerletCable(startRef, endRef, { segments });
+  const tubularSegments = segments * 4;
 
-  useFrame(() => {
-    if (!meshRef.current || !cablePoints.current.length) return;
+  const scratchVectors = useMemo(() => {
+    return Array.from({ length: segments + 1 }, () => new Vector3());
+  }, [segments]);
 
-    const curve = new CatmullRomCurve3(
-      cablePoints.current.map((p) => p.clone())
+  useEffect(() => {
+    if (!meshRef.current) return;
+
+    const initialPoints: Vector3[] = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const point = new Vector3().lerpVectors(startPos, endPos, t);
+      point.y -= Math.sin(t * Math.PI) * INITIAL_SAG_AMOUNT;
+      initialPoints.push(point);
+    }
+
+    curveRef.current = new CatmullRomCurve3(initialPoints);
+    const initialGeometry = new TubeGeometry(
+      curveRef.current,
+      tubularSegments,
+      radius,
+      TUBE_RADIAL_SEGMENTS,
+      TUBE_CLOSED
     );
 
-    const newGeometry = new TubeGeometry(curve, segments * 4, radius, 8, false);
-
     meshRef.current.geometry.dispose();
-    meshRef.current.geometry = newGeometry;
+    meshRef.current.geometry = initialGeometry;
+    geometryRef.current = initialGeometry;
+
+    return () => {
+      initialGeometry.dispose();
+    };
+  }, [segments, radius, tubularSegments]);
+
+  useFrame(() => {
+    if (
+      !meshRef.current ||
+      !cablePoints.current.length ||
+      !geometryRef.current ||
+      !curveRef.current
+    )
+      return;
+
+    for (let i = 0; i < cablePoints.current.length; i++) {
+      scratchVectors[i].copy(cablePoints.current[i]);
+    }
+
+    curveRef.current.points = scratchVectors;
+
+    // TubeGeometry requires full recalculation due to Frenet-Serret frame computation
+    const newGeometry = new TubeGeometry(
+      curveRef.current,
+      tubularSegments,
+      radius,
+      TUBE_RADIAL_SEGMENTS,
+      TUBE_CLOSED
+    );
+
+    const oldPositions = geometryRef.current.getAttribute("position");
+    const newPositions = newGeometry.getAttribute("position");
+
+    if (oldPositions && newPositions && oldPositions.count === newPositions.count) {
+      (oldPositions as Float32BufferAttribute).copyArray(
+        (newPositions as Float32BufferAttribute).array
+      );
+      oldPositions.needsUpdate = true;
+
+      const oldNormals = geometryRef.current.getAttribute("normal");
+      const newNormals = newGeometry.getAttribute("normal");
+      if (oldNormals && newNormals) {
+        (oldNormals as Float32BufferAttribute).copyArray(
+          (newNormals as Float32BufferAttribute).array
+        );
+        oldNormals.needsUpdate = true;
+      }
+
+      newGeometry.dispose();
+    } else {
+      geometryRef.current.dispose();
+      meshRef.current.geometry = newGeometry;
+      geometryRef.current = newGeometry;
+    }
   });
 
-  const initialCurve = useMemo(() => {
+  const initialGeometry = useMemo(() => {
     const points: Vector3[] = [];
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       const point = new Vector3().lerpVectors(startPos, endPos, t);
-      point.y -= Math.sin(t * Math.PI) * 0.15;
+      point.y -= Math.sin(t * Math.PI) * INITIAL_SAG_AMOUNT;
       points.push(point);
     }
-    return new CatmullRomCurve3(points);
-  }, [startPos, endPos, segments]);
+    const curve = new CatmullRomCurve3(points);
+    return new TubeGeometry(
+      curve,
+      tubularSegments,
+      radius,
+      TUBE_RADIAL_SEGMENTS,
+      TUBE_CLOSED
+    );
+  }, []);
 
   return (
-    <mesh ref={meshRef}>
-      <tubeGeometry args={[initialCurve, segments * 4, radius, 8, false]} />
+    <mesh ref={meshRef} geometry={initialGeometry}>
       <meshStandardMaterial
         color={color}
         metalness={metalness}
