@@ -2,7 +2,7 @@
 
 import { RigidBody, BallCollider, useRapier } from "@react-three/rapier";
 import { useRef, useEffect, useMemo } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { Group } from "three";
 import { Vector3 } from "three";
@@ -19,11 +19,16 @@ const TURN_SPEED = 3;
 const MIN_SPEED_TO_TURN = 0.5;
 const AIR_CONTROL_MULTIPLIER = 0.3;
 
+// Camera constants
+const CAMERA_OFFSET = new Vector3(-15, 8, 0); // Behind and above podracer
+const CAMERA_LERP_FACTOR = 0.1; // Smooth following (0.1 = 10% per frame)
+
 export default function PodracerController() {
   const sphereRef = useRef<RapierRigidBody>(null);
   const meshGroupRef = useRef<Group>(null);
   const input = useInput();
   const { world } = useRapier();
+  const { camera } = useThree();
 
   const leftCableStart = useMemo(() => COCKPIT_CABLE_ATTACH.clone(), []);
   const leftCableEnd = useMemo(() => LEFT_ENGINE_CABLE_ATTACH.clone(), []);
@@ -85,6 +90,12 @@ export default function PodracerController() {
       const impulse = forwardDir.clone().multiplyScalar(forward * ACCELERATION * delta * AIR_CONTROL_MULTIPLIER);
       sphere.applyImpulse(impulse, true);
     }
+
+    // Chase camera: follow podracer from behind and above
+    const cameraOffset = CAMERA_OFFSET.clone().applyQuaternion(mesh.quaternion);
+    const targetCameraPos = mesh.position.clone().add(cameraOffset);
+    camera.position.lerp(targetCameraPos, CAMERA_LERP_FACTOR);
+    camera.lookAt(mesh.position);
   });
 
   return (
