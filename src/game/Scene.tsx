@@ -3,6 +3,7 @@
 import { Canvas } from "@react-three/fiber";
 import { Physics, RigidBody } from "@react-three/rapier";
 import { Suspense } from "react";
+import PodracerController from "./PodracerController";
 
 function Ground() {
   return (
@@ -26,6 +27,7 @@ export default function Scene() {
       <Suspense fallback={null}>
         <Physics>
           <Ground />
+          <PodracerController />
         </Physics>
       </Suspense>
     </Canvas>
