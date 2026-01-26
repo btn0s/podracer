@@ -1,6 +1,6 @@
 "use client";
 
-import { RigidBody, BallCollider } from "@react-three/rapier";
+import { RigidBody, BallCollider, useRapier } from "@react-three/rapier";
 import { useRef, useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { RapierRigidBody } from "@react-three/rapier";
@@ -13,10 +13,17 @@ const LEFT_ENGINE_CABLE_ATTACH = new Vector3(-1.5, 0, 2);
 const RIGHT_ENGINE_CABLE_ATTACH = new Vector3(1.5, 0, 2);
 const COCKPIT_CABLE_ATTACH = new Vector3(0, 0, 3);
 
+// Movement constants
+const ACCELERATION = 15;
+const TURN_SPEED = 3;
+const MIN_SPEED_TO_TURN = 0.5;
+const AIR_CONTROL_MULTIPLIER = 0.3;
+
 export default function PodracerController() {
   const sphereRef = useRef<RapierRigidBody>(null);
   const meshGroupRef = useRef<Group>(null);
   const input = useInput();
+  const { world } = useRapier();
 
   const leftCableStart = useMemo(() => COCKPIT_CABLE_ATTACH.clone(), []);
   const leftCableEnd = useMemo(() => LEFT_ENGINE_CABLE_ATTACH.clone(), []);
@@ -27,10 +34,56 @@ export default function PodracerController() {
     console.log("Input state:", input);
   }, [input]);
 
-  useFrame(() => {
-    if (sphereRef.current && meshGroupRef.current) {
-      const pos = sphereRef.current.translation();
-      meshGroupRef.current.position.set(pos.x, pos.y, pos.z);
+  useFrame((state, delta) => {
+    if (!sphereRef.current || !meshGroupRef.current) return;
+
+    const sphere = sphereRef.current;
+    const mesh = meshGroupRef.current;
+
+    // Sync mesh position to sphere
+    const pos = sphere.translation();
+    mesh.position.set(pos.x, pos.y, pos.z);
+
+    // Get input
+    const { forward, turn } = input;
+
+    // Calculate forward direction from mesh rotation (not sphere)
+    const forwardDir = new Vector3(0, 0, -1).applyQuaternion(mesh.quaternion);
+
+    // Apply impulse for movement
+    if (forward !== 0) {
+      const impulse = forwardDir.clone().multiplyScalar(forward * ACCELERATION * delta);
+      sphere.applyImpulse(impulse, true);
+
+      // Apply torque for realistic rolling
+      const torqueAxis = new Vector3(-forwardDir.z, 0, forwardDir.x);
+      const torque = torqueAxis.multiplyScalar(forward * ACCELERATION * delta);
+      sphere.applyTorqueImpulse(torque, true);
+    }
+
+    // Steering: rotate mesh on Y-axis (only when moving)
+    const velocity = sphere.linvel();
+    const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
+
+    if (speed > MIN_SPEED_TO_TURN && turn !== 0) {
+      mesh.rotation.y += turn * TURN_SPEED * delta;
+    }
+
+    // Air detection via raycast
+    const rayOrigin = new Vector3(pos.x, pos.y, pos.z);
+    const rayDirection = new Vector3(0, -1, 0);
+    const rayLength = 1.5;
+    const hit = world.castRay(
+      { origin: rayOrigin, dir: rayDirection, pointAt: (t: number) => rayOrigin.clone().addScaledVector(rayDirection, t) },
+      rayLength,
+      true
+    );
+    const isGrounded = hit !== null;
+
+    // Reduce air control when airborne
+    if (!isGrounded && forward !== 0) {
+      const impulse = forwardDir.clone().multiplyScalar(forward * ACCELERATION * delta * AIR_CONTROL_MULTIPLIER);
+      sphere.applyImpulse(impulse, true);
     }
   });
 
