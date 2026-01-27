@@ -8,6 +8,7 @@ import { Suspense, useRef } from "react";
 import PodracerController from "./PodracerController";
 import { PlayerFollowLight } from "./components/PlayerFollowLight";
 import { InfiniteGround } from "./components/InfiniteGround";
+import { SpeedEffects } from "./components/SpeedEffects";
 
 export enum Controls {
   forward = "forward",
@@ -39,6 +40,7 @@ function GameWorld() {
           <PodracerController physicsRef={playerRef} />
         </Physics>
       </Suspense>
+      <SpeedEffects />
     </>
   );
 }
