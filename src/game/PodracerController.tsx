@@ -10,6 +10,7 @@ import { Vector3, MathUtils, PerspectiveCamera } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { Cable } from "./components/Cable";
 import { Controls } from "./Scene";
+import { useSpeedStore } from "./stores/speedStore";
 
 function simplex2D(x: number, y: number): number {
   const F2 = 0.5 * (Math.sqrt(3) - 1);
@@ -86,7 +87,7 @@ const TUNING = {
 
 const CAMERA = {
   chaseDistance: 28,
-  chaseDistanceMaxMultiplier: 1.2, // Pull back 20% at max speed
+  chaseDistanceMaxMultiplier: 1.08, // Pull back 8% at max speed
   chaseHeight: 10,
   positionSmoothing: 6,
   returnDelay: 0.8,
@@ -127,6 +128,7 @@ export default function PodracerController({
   const cockpitRef = useRef<Group>(null);
   const orbitRef = useRef<OrbitControlsImpl>(null);
   const [, getKeys] = useKeyboardControls<Controls>();
+  const setSpeedRatio = useSpeedStore((state) => state.setSpeedRatio);
 
   const moveAngle = useRef(0);
   const currentRoll = useRef(0);
@@ -177,6 +179,7 @@ export default function PodracerController({
     const vel = sphere.linvel();
     let speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
     const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
+    setSpeedRatio(speedRatio);
 
     if (speed > 0.5) {
       moveAngle.current = Math.atan2(-vel.x, -vel.z);
