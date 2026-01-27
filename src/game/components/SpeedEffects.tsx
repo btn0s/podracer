@@ -10,7 +10,7 @@ import { BlendFunction, Effect } from "postprocessing";
 import { Uniform, Vector2 } from "three";
 import { useFrame } from "@react-three/fiber";
 import { useSpeedStore } from "../stores/speedStore";
-import { useEngineStore } from "../stores/engineStore";
+import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
 const radialBlurFragmentShader = `
 uniform float intensity;
@@ -82,7 +82,7 @@ RadialBlur.displayName = "RadialBlur";
 
 export function SpeedEffects() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { engines, isBoosting, isDying } = useEngineStore();
+  const { heat, isBoosting, isDying } = useEngineStore();
   const smoothedSpeedRef = useRef(0);
   const smoothedBoostRef = useRef(0);
 
@@ -96,8 +96,7 @@ export function SpeedEffects() {
       (targetBoost - smoothedBoostRef.current) * smoothing;
   });
 
-  const avgHealth = (engines.left.health + engines.right.health) / 2;
-  const heatRatio = 1 - avgHealth / 100;
+  const heatRatio = heat / HEAT_TUNING.maxHeat;
   const boostIntensity = smoothedBoostRef.current;
   const blowoutFlash = isDying ? 0.3 : 0;
 

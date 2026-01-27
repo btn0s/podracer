@@ -13,7 +13,7 @@ import { ExhaustParticles } from "./components/ExhaustParticles";
 import { DustParticles } from "./components/DustParticles";
 import { Controls } from "./Scene";
 import { useSpeedStore } from "./stores/speedStore";
-import { useEngineStore, ENGINE_TUNING, BOOST_TUNING, HEAT_TUNING } from "./stores/engineStore";
+import { useEngineStore, DEATH_TUNING, BOOST_TUNING, HEAT_TUNING, COLLISION_TUNING } from "./stores/engineStore";
 
 function simplex2D(x: number, y: number): number {
   const F2 = 0.5 * (Math.sqrt(3) - 1);
@@ -135,17 +135,17 @@ export default function PodracerController({
   const { camera } = useThree();
 
   const {
-    heat,
-    engines,
     isBoosting: storeIsBoosting,
     isDying,
     needsRespawn,
     addHeat,
     coolHeat,
+    updateOverheat,
+    triggerDeath,
     setIsBoosting,
     updateDeath,
     clearRespawn,
-    reset: resetEngines,
+    reset: resetEngine,
   } = useEngineStore();
 
   const moveAngle = useRef(0);
@@ -159,26 +159,9 @@ export default function PodracerController({
     const vel = sphereRef.current.linvel();
     const speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
     
-    if (speed < ENGINE_TUNING.collisionSpeedThreshold) return;
-    
-    const manifold = payload.manifold;
-    const contactPoint = manifold.solverContactPoint(0);
-    if (!contactPoint) return;
-    
-    const podPos = meshGroupRef.current.position;
-    const podRotY = meshGroupRef.current.rotation.y;
-    
-    const toContactX = contactPoint.x - podPos.x;
-    const toContactZ = contactPoint.z - podPos.z;
-    
-    const rightX = -Math.cos(podRotY);
-    const rightZ = Math.sin(podRotY);
-    const dotRight = toContactX * rightX + toContactZ * rightZ;
-    
-    const hitSide = dotRight > 0 ? "right" : "left";
-    const damage = (speed - ENGINE_TUNING.collisionSpeedThreshold) * ENGINE_TUNING.collisionDamageMultiplier;
-    
-    useEngineStore.getState().damageEngine(hitSide, damage);
+    if (speed >= COLLISION_TUNING.lethalImpactSpeed) {
+      useEngineStore.getState().triggerDeath();
+    }
   }, []);
 
   const leftCableStart = useMemo(() => LEFT_COCKPIT_CABLE_ATTACH.clone(), []);
@@ -210,7 +193,7 @@ export default function PodracerController({
       moveAngle.current = 0;
       mesh.rotation.y = 0;
       currentRoll.current = 0;
-      resetEngines();
+      resetEngine();
       clearRespawn();
       return;
     }
@@ -241,10 +224,10 @@ export default function PodracerController({
     
     if (isDying) {
       effectiveMaxSpeed = TUNING.maxSpeed * 0.3;
-      effectiveDrag = TUNING.drag * ENGINE_TUNING.deathDragMultiplier;
+      effectiveDrag = TUNING.drag * DEATH_TUNING.deathDragMultiplier;
       const now = state.clock.elapsedTime;
-      const noise = simplex2D(now * ENGINE_TUNING.deathSteerNoiseFreq, 0);
-      turn += noise * ENGINE_TUNING.deathSteerNoise;
+      const noise = simplex2D(now * DEATH_TUNING.deathSteerNoiseFreq, 0);
+      turn += noise * DEATH_TUNING.deathSteerNoise;
     } else if (wantsBoost) {
       effectiveMaxSpeed = TUNING.maxSpeed * BOOST_TUNING.speedMultiplier;
     }
@@ -283,6 +266,8 @@ export default function PodracerController({
         coolHeat(HEAT_TUNING.heatDecayRate * delta);
       }
     }
+
+    updateOverheat(delta, isBoosting);
 
     const newVelX = -Math.sin(moveAngle.current) * speed;
     const newVelZ = -Math.cos(moveAngle.current) * speed;
@@ -355,7 +340,6 @@ export default function PodracerController({
     
     camera.position.copy(v.worldCamPos);
     
-    // Look ahead of the racer
     v.lookAtTarget.set(
       mesh.position.x - Math.sin(mesh.rotation.y) * CAMERA.lookAheadDistance,
       mesh.position.y,
@@ -363,7 +347,6 @@ export default function PodracerController({
     );
     camera.lookAt(v.lookAtTarget);
     
-    // FOV based on speed
     const targetFOV = MathUtils.lerp(CAMERA.restFOV, CAMERA.maxSpeedFOV, speedRatio);
     const fovFactor = 1 - Math.exp(-CAMERA.fovSmoothing * delta);
     currentFOV.current = MathUtils.lerp(currentFOV.current, targetFOV, fovFactor);
@@ -380,7 +363,7 @@ export default function PodracerController({
         position={position}
         type="dynamic"
         colliders={false}
-        restitution={0}
+        restitution={0.3}
         friction={0.05}
         linearDamping={0.3}
         angularDamping={10}
@@ -397,19 +380,15 @@ export default function PodracerController({
         <object3D ref={cameraArmRef} />
 
         <group ref={engineGroupRef}>
-          {!engines.left.isDestroyed && (
-            <mesh position={[-1.5, 0, 0]} castShadow>
-              <boxGeometry args={[2, 0.5, 4]} />
-              <meshStandardMaterial color="orange" />
-            </mesh>
-          )}
+          <mesh position={[-1.5, 0, 0]} castShadow>
+            <boxGeometry args={[2, 0.5, 4]} />
+            <meshStandardMaterial color="orange" />
+          </mesh>
 
-          {!engines.right.isDestroyed && (
-            <mesh position={[1.5, 0, 0]} castShadow>
-              <boxGeometry args={[2, 0.5, 4]} />
-              <meshStandardMaterial color="orange" />
-            </mesh>
-          )}
+          <mesh position={[1.5, 0, 0]} castShadow>
+            <boxGeometry args={[2, 0.5, 4]} />
+            <meshStandardMaterial color="orange" />
+          </mesh>
 
           <mesh position={[0, 0, 0]} castShadow>
             <boxGeometry args={[3, 0.2, 0.2]} />
@@ -424,22 +403,18 @@ export default function PodracerController({
           </mesh>
         </group>
 
-        {!engines.left.isDestroyed && (
-          <Cable
-            startPos={leftCableStart}
-            endPos={leftCableEnd}
-            segments={cableSegments}
-            radius={0.025}
-          />
-        )}
-        {!engines.right.isDestroyed && (
-          <Cable
-            startPos={rightCableStart}
-            endPos={rightCableEnd}
-            segments={cableSegments}
-            radius={0.025}
-          />
-        )}
+        <Cable
+          startPos={leftCableStart}
+          endPos={leftCableEnd}
+          segments={cableSegments}
+          radius={0.025}
+        />
+        <Cable
+          startPos={rightCableStart}
+          endPos={rightCableEnd}
+          segments={cableSegments}
+          radius={0.025}
+        />
       </group>
 
       <ExhaustParticles podracerRef={meshGroupRef} engineGroupRef={engineGroupRef} />

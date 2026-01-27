@@ -4,7 +4,7 @@ import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
-import { useEngineStore } from "../stores/engineStore";
+import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
 const TUNING = {
   particleCount: 400,
@@ -43,7 +43,7 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
   const lastEmitTime = useRef(0);
   const nextParticle = useRef(0);
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { engines, isBoosting, isDying } = useEngineStore();
+  const { heat, isBoosting, isDying } = useEngineStore();
 
   const data = useMemo(() => {
     const count = TUNING.particleCount;
@@ -124,22 +124,19 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
     const rightX = -backZ;
     const rightZ = backX;
 
-    const avgHealth = (engines.left.health + engines.right.health) / 2;
-    const heatRatio = 1 - avgHealth / 100;
+    const heatRatio = heat / HEAT_TUNING.maxHeat;
     const cosRoll = Math.cos(engineRoll);
     const sinRoll = Math.sin(engineRoll);
 
     const shouldEmit = isBoosting && !isDying && time - lastEmitTime.current > T.emitRate;
 
     if (shouldEmit) {
-      const engineSides: Array<{ side: -1 | 1; alive: boolean }> = [
-        { side: -1, alive: !engines.left.isDestroyed },
-        { side: 1, alive: !engines.right.isDestroyed },
+      const engineSides: Array<{ side: -1 | 1 }> = [
+        { side: -1 },
+        { side: 1 },
       ];
 
       for (const engine of engineSides) {
-        if (!engine.alive) continue;
-
         for (let e = 0; e < T.emitCountPerEngine; e++) {
           const i = nextParticle.current;
           nextParticle.current = (nextParticle.current + 1) % T.particleCount;

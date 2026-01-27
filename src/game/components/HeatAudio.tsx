@@ -3,12 +3,14 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as Tone from "tone";
-import { useEngineStore, ENGINE_TUNING } from "../stores/engineStore";
+import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
 const HEAT_AUDIO_TUNING = {
+  normalBeepFreq: 600,
   warningBeepFreq: 800,
   dangerBeepFreq: 1000,
   criticalBeepFreq: 1200,
+  normalBeepInterval: 2.0,
   warningBeepInterval: 1.0,
   dangerBeepInterval: 0.5,
   criticalBeepInterval: 0.2,
@@ -18,14 +20,13 @@ const HEAT_AUDIO_TUNING = {
 } as const;
 
 export function HeatAudio() {
-  const { engines, isDying } = useEngineStore();
+  const { heat, heatState, isDying } = useEngineStore();
 
   const synthRef = useRef<Tone.Synth | null>(null);
   const noiseRef = useRef<Tone.NoiseSynth | null>(null);
   const isInitializedRef = useRef(false);
   const lastBeepTimeRef = useRef(0);
-  const prevDestroyedLeftRef = useRef(false);
-  const prevDestroyedRightRef = useRef(false);
+  const prevIsDyingRef = useRef(false);
 
   useEffect(() => {
     const synth = new Tone.Synth({
@@ -64,34 +65,36 @@ export function HeatAudio() {
   useFrame((state) => {
     if (!isInitializedRef.current) return;
 
-    const leftJustDestroyed = engines.left.isDestroyed && !prevDestroyedLeftRef.current;
-    const rightJustDestroyed = engines.right.isDestroyed && !prevDestroyedRightRef.current;
+    const justStartedDying = isDying && !prevIsDyingRef.current;
     
-    if (leftJustDestroyed || rightJustDestroyed) {
+    if (justStartedDying) {
       Tone.start();
       noiseRef.current?.triggerAttackRelease("8n");
     }
     
-    prevDestroyedLeftRef.current = engines.left.isDestroyed;
-    prevDestroyedRightRef.current = engines.right.isDestroyed;
+    prevIsDyingRef.current = isDying;
 
     if (isDying) return;
 
     const now = state.clock.elapsedTime;
-    const lowestHealth = Math.min(engines.left.health, engines.right.health);
+    const heatPercent = heat / HEAT_TUNING.maxHeat;
+    const isOverheated = heatState === "overheated";
 
     let beepFreq = 0;
     let beepInterval = Infinity;
 
-    if (lowestHealth <= ENGINE_TUNING.criticalHealthThreshold) {
+    if (isOverheated) {
       beepFreq = HEAT_AUDIO_TUNING.criticalBeepFreq;
       beepInterval = HEAT_AUDIO_TUNING.criticalBeepInterval;
-    } else if (lowestHealth <= ENGINE_TUNING.dangerHealthThreshold) {
+    } else if (heatPercent > 0.8) {
       beepFreq = HEAT_AUDIO_TUNING.dangerBeepFreq;
       beepInterval = HEAT_AUDIO_TUNING.dangerBeepInterval;
-    } else if (lowestHealth <= ENGINE_TUNING.warningHealthThreshold) {
+    } else if (heatPercent > 0.6) {
       beepFreq = HEAT_AUDIO_TUNING.warningBeepFreq;
       beepInterval = HEAT_AUDIO_TUNING.warningBeepInterval;
+    } else if (heatPercent > 0.3) {
+      beepFreq = HEAT_AUDIO_TUNING.normalBeepFreq;
+      beepInterval = HEAT_AUDIO_TUNING.normalBeepInterval;
     }
 
     if (beepFreq > 0 && now - lastBeepTimeRef.current >= beepInterval) {
