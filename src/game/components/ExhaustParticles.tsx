@@ -4,75 +4,81 @@ import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
+import { useBoostStore } from "../stores/boostStore";
 
-const PARTICLE_COUNT = 200;
-const PARTICLE_LIFETIME = 1.2;
-const EMIT_RATE_MIN = 0.03;
-const EMIT_RATE_MAX = 0.008;
-const HIDDEN_Y = -1000;
-const ENGINE_EXHAUST_Z_OFFSET = -2.2;
-const BASE_PARTICLE_SIZE = 0.5;
-const MAX_PARTICLE_SIZE = 0.8;
+const TUNING = {
+  particleCount: 400,
+  lifetime: 1.0,
+  emitRate: 0.004,
+  emitCount: 4,
 
-interface ParticleData {
-  positions: Float32Array;
-  velocities: Float32Array;
-  lifetimes: Float32Array;
-  sizes: Float32Array;
-  colors: Float32Array;
+  engineWidth: 1.5,
+  engineHeight: 0,
+  engineBack: 2.2,
+  spawnJitter: 0.2,
+
+  kickBackward: 25,
+  kickBackwardSpeed: 35,
+  kickSpread: 2.5,
+  kickUp: 0.8,
+
+  drag: 0.96,
+
+  sizeBase: 1.5,
+  sizeSpeed: 1.0,
+
+  colorHueBase: 0.08,
+  colorHueHeatShift: 0.06,
+  colorLightness: 0.7,
+  colorLightnessHeat: 0.2,
+};
+
+interface ExhaustParticlesProps {
+  podracerRef: React.RefObject<THREE.Object3D | null>;
+  engineGroupRef: React.RefObject<THREE.Object3D | null>;
 }
 
-interface EngineExhaustProps {
-  engineOffset: [number, number, number];
-}
-
-function EngineExhaust({ engineOffset }: EngineExhaustProps) {
+export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticlesProps) {
   const pointsRef = useRef<THREE.Points>(null);
   const lastEmitTime = useRef(0);
+  const nextParticle = useRef(0);
   const speedRatio = useSpeedStore((state) => state.speedRatio);
+  const { heat, isBoosting, isBlownOut } = useBoostStore();
 
-  const particleData = useMemo<ParticleData>(() => {
-    const positions = new Float32Array(PARTICLE_COUNT * 3);
-    const velocities = new Float32Array(PARTICLE_COUNT * 3);
-    const lifetimes = new Float32Array(PARTICLE_COUNT);
-    const sizes = new Float32Array(PARTICLE_COUNT);
-    const colors = new Float32Array(PARTICLE_COUNT * 3);
-
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      positions[i * 3] = 0;
-      positions[i * 3 + 1] = HIDDEN_Y;
-      positions[i * 3 + 2] = 0;
-      lifetimes[i] = 0;
-      sizes[i] = 0;
-    }
-
-    return { positions, velocities, lifetimes, sizes, colors };
+  const data = useMemo(() => {
+    const count = TUNING.particleCount;
+    return {
+      positions: new Float32Array(count * 3),
+      velocities: new Float32Array(count * 3),
+      lifetimes: new Float32Array(count),
+      maxLifetimes: new Float32Array(count),
+      sizes: new Float32Array(count),
+      colors: new Float32Array(count * 3),
+    };
   }, []);
+
+  useMemo(() => {
+    for (let i = 0; i < TUNING.particleCount; i++) {
+      data.positions[i * 3 + 1] = -1000;
+      data.lifetimes[i] = 0;
+      data.sizes[i] = 0;
+    }
+  }, [data]);
 
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute(
-      "position",
-      new THREE.BufferAttribute(particleData.positions, 3)
-    );
-    geo.setAttribute("size", new THREE.BufferAttribute(particleData.sizes, 1));
-    geo.setAttribute(
-      "color",
-      new THREE.BufferAttribute(particleData.colors, 3)
-    );
+    geo.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+    geo.setAttribute("size", new THREE.BufferAttribute(data.sizes, 1));
+    geo.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
     return geo;
-  }, [particleData]);
+  }, [data]);
 
   const material = useMemo(() => {
     return new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-      },
       vertexShader: `
         attribute float size;
         attribute vec3 color;
         varying vec3 vColor;
-        varying float vAlpha;
         
         void main() {
           vColor = color;
@@ -91,8 +97,8 @@ function EngineExhaust({ engineOffset }: EngineExhaustProps) {
           float alpha = 1.0 - smoothstep(0.0, 0.5, dist);
           alpha *= alpha;
           
-          vec3 glowColor = vColor + vec3(0.3, 0.1, 0.0);
-          gl_FragColor = vec4(glowColor, alpha);
+          vec3 glowColor = vColor * 1.5 + vec3(0.4, 0.15, 0.0);
+          gl_FragColor = vec4(glowColor, alpha * 1.2);
         }
       `,
       transparent: true,
@@ -102,65 +108,97 @@ function EngineExhaust({ engineOffset }: EngineExhaustProps) {
   }, []);
 
   useFrame((state, delta) => {
-    if (!pointsRef.current) return;
+    if (!pointsRef.current || !podracerRef.current || !engineGroupRef.current) return;
 
-    const { positions, velocities, lifetimes, sizes, colors } = particleData;
+    const { positions, velocities, lifetimes, maxLifetimes, sizes, colors } = data;
     const time = state.clock.elapsedTime;
+    const T = TUNING;
 
-    const emitRate =
-      EMIT_RATE_MIN + (EMIT_RATE_MAX - EMIT_RATE_MIN) * speedRatio;
-    const shouldEmit =
-      speedRatio > 0.05 && time - lastEmitTime.current > emitRate;
+    const pod = podracerRef.current;
+    const podPos = pod.position;
+    const podRotY = pod.rotation.y;
+    const engineRoll = engineGroupRef.current.rotation.z;
+
+    const backX = Math.sin(podRotY);
+    const backZ = Math.cos(podRotY);
+    const rightX = -backZ;
+    const rightZ = backX;
+
+    const heatRatio = heat / 100;
+    const cosRoll = Math.cos(engineRoll);
+    const sinRoll = Math.sin(engineRoll);
+
+    const shouldEmit = isBoosting && !isBlownOut && time - lastEmitTime.current > T.emitRate;
 
     if (shouldEmit) {
-      for (let i = 0; i < PARTICLE_COUNT; i++) {
-        if (lifetimes[i] <= 0) {
-          positions[i * 3] = engineOffset[0] + (Math.random() - 0.5) * 0.3;
-          positions[i * 3 + 1] = engineOffset[1] + (Math.random() - 0.5) * 0.2;
-          positions[i * 3 + 2] = engineOffset[2] + ENGINE_EXHAUST_Z_OFFSET;
+      for (let e = 0; e < T.emitCount; e++) {
+        const i = nextParticle.current;
+        nextParticle.current = (nextParticle.current + 1) % T.particleCount;
 
-          const spreadX = (Math.random() - 0.5) * 2;
-          const spreadY = (Math.random() - 0.5) * 1;
-          velocities[i * 3] = spreadX;
-          velocities[i * 3 + 1] = spreadY + 0.5;
-          velocities[i * 3 + 2] = -12 - speedRatio * 20;
+        const side = e % 2 === 0 ? -1 : 1;
+        const jitterX = (Math.random() - 0.5) * T.spawnJitter;
+        const jitterY = (Math.random() - 0.5) * T.spawnJitter;
 
-          lifetimes[i] = PARTICLE_LIFETIME;
-          sizes[i] = BASE_PARTICLE_SIZE + Math.random() * 0.3;
+        const localX = side * T.engineWidth;
+        const localY = T.engineHeight;
+        const rolledX = localX * cosRoll - localY * sinRoll;
+        const rolledY = localX * sinRoll + localY * cosRoll;
 
-          const hue = 0.08 + Math.random() * 0.05;
-          const color = new THREE.Color().setHSL(hue, 1, 0.6);
-          colors[i * 3] = color.r;
-          colors[i * 3 + 1] = color.g;
-          colors[i * 3 + 2] = color.b;
+        positions[i * 3] = podPos.x + backX * T.engineBack + rightX * rolledX + jitterX;
+        positions[i * 3 + 1] = podPos.y + rolledY + jitterY;
+        positions[i * 3 + 2] = podPos.z + backZ * T.engineBack + rightZ * rolledX;
 
-          lastEmitTime.current = time;
-          break;
-        }
-      }
-    }
+        const kickBack = T.kickBackward + speedRatio * T.kickBackwardSpeed;
+        const spreadX = (Math.random() - 0.5) * T.kickSpread;
+        const spreadZ = (Math.random() - 0.5) * T.kickSpread;
 
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      if (lifetimes[i] > 0) {
-        lifetimes[i] -= delta;
+        velocities[i * 3] = backX * kickBack + spreadX;
+        velocities[i * 3 + 1] = T.kickUp + (Math.random() - 0.5) * 0.5;
+        velocities[i * 3 + 2] = backZ * kickBack + spreadZ;
 
-        positions[i * 3] += velocities[i * 3] * delta;
-        positions[i * 3 + 1] += velocities[i * 3 + 1] * delta;
-        positions[i * 3 + 2] += velocities[i * 3 + 2] * delta;
+        const life = T.lifetime * (0.7 + Math.random() * 0.3);
+        lifetimes[i] = life;
+        maxLifetimes[i] = life;
 
-        const lifeRatio = lifetimes[i] / PARTICLE_LIFETIME;
-        sizes[i] = (BASE_PARTICLE_SIZE + Math.random() * 0.2) * lifeRatio * (0.6 + speedRatio * 0.8);
+        sizes[i] = T.sizeBase + T.sizeSpeed * speedRatio;
 
-        const fadeHue = 0.08 * lifeRatio + 0.02 * (1 - lifeRatio);
-        const color = new THREE.Color().setHSL(fadeHue, 1, 0.5 * lifeRatio);
+        const hue = Math.max(0, T.colorHueBase - heatRatio * T.colorHueHeatShift + Math.random() * 0.02);
+        const color = new THREE.Color().setHSL(hue, 1, T.colorLightness + heatRatio * T.colorLightnessHeat);
         colors[i * 3] = color.r;
         colors[i * 3 + 1] = color.g;
         colors[i * 3 + 2] = color.b;
+      }
 
-        if (lifetimes[i] <= 0) {
-          positions[i * 3 + 1] = HIDDEN_Y;
-          sizes[i] = 0;
-        }
+      lastEmitTime.current = time;
+    }
+
+    for (let i = 0; i < T.particleCount; i++) {
+      if (lifetimes[i] <= 0) continue;
+
+      lifetimes[i] -= delta;
+
+      velocities[i * 3] *= T.drag;
+      velocities[i * 3 + 1] *= T.drag;
+      velocities[i * 3 + 2] *= T.drag;
+
+      positions[i * 3] += velocities[i * 3] * delta;
+      positions[i * 3 + 1] += velocities[i * 3 + 1] * delta;
+      positions[i * 3 + 2] += velocities[i * 3 + 2] * delta;
+
+      const lifeRatio = lifetimes[i] / maxLifetimes[i];
+
+      sizes[i] = (T.sizeBase + T.sizeSpeed * speedRatio) * lifeRatio;
+
+      const hue = Math.max(0, (T.colorHueBase - heatRatio * T.colorHueHeatShift) * lifeRatio);
+      const lightness = (T.colorLightness + heatRatio * T.colorLightnessHeat) * lifeRatio;
+      const color = new THREE.Color().setHSL(hue, 1, lightness);
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+
+      if (lifetimes[i] <= 0) {
+        positions[i * 3 + 1] = -1000;
+        sizes[i] = 0;
       }
     }
 
@@ -169,14 +207,5 @@ function EngineExhaust({ engineOffset }: EngineExhaustProps) {
     geometry.attributes.color.needsUpdate = true;
   });
 
-  return <points ref={pointsRef} geometry={geometry} material={material} />;
-}
-
-export function ExhaustParticles() {
-  return (
-    <group>
-      <EngineExhaust engineOffset={[-1.5, 0, 0]} />
-      <EngineExhaust engineOffset={[1.5, 0, 0]} />
-    </group>
-  );
+  return <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />;
 }

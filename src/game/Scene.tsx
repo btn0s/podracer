@@ -11,7 +11,9 @@ import { InfiniteGround } from "./components/InfiniteGround";
 import { SpeedEffects } from "./components/SpeedEffects";
 import { SpeedLines } from "./components/SpeedLines";
 import { EngineAudio } from "./components/EngineAudio";
+import { HeatAudio } from "./components/HeatAudio";
 import { DesertTerrain } from "./components/DesertTerrain";
+import { HeatMeter } from "./ui/HeatMeter";
 
 
 export enum Controls {
@@ -19,6 +21,7 @@ export enum Controls {
   back = "back",
   left = "left",
   right = "right",
+  boost = "boost",
 }
 
 const keyMap = [
@@ -26,6 +29,7 @@ const keyMap = [
   { name: Controls.back, keys: ["ArrowDown", "KeyS"] },
   { name: Controls.left, keys: ["ArrowLeft", "KeyA"] },
   { name: Controls.right, keys: ["ArrowRight", "KeyD"] },
+  { name: Controls.boost, keys: ["ShiftLeft", "ShiftRight"] },
 ];
 
 const CANVAS_STYLE = { width: "100vw", height: "100vh" } as const;
@@ -48,6 +52,7 @@ function GameWorld() {
       <SpeedEffects />
       <SpeedLines />
       <EngineAudio />
+      <HeatAudio />
     </>
   );
 }
@@ -62,6 +67,7 @@ export default function Scene() {
       >
         <GameWorld />
       </Canvas>
+      <HeatMeter />
     </KeyboardControls>
   );
 }

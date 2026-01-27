@@ -12,6 +12,7 @@ import { ExhaustParticles } from "./components/ExhaustParticles";
 import { DustParticles } from "./components/DustParticles";
 import { Controls } from "./Scene";
 import { useSpeedStore } from "./stores/speedStore";
+import { useBoostStore, BOOST_TUNING } from "./stores/boostStore";
 
 function simplex2D(x: number, y: number): number {
   const F2 = 0.5 * (Math.sqrt(3) - 1);
@@ -132,6 +133,16 @@ export default function PodracerController({
   const setSpeedRatio = useSpeedStore((state) => state.setSpeedRatio);
   const { camera } = useThree();
 
+  const {
+    heat,
+    isBlownOut,
+    needsRespawn,
+    addHeat,
+    setIsBoosting,
+    updateBlowout,
+    clearRespawn,
+  } = useBoostStore();
+
   const moveAngle = useRef(0);
   const currentRoll = useRef(0);
   const cameraInitialized = useRef(false);
@@ -159,6 +170,17 @@ export default function PodracerController({
     const cameraArm = cameraArmRef.current;
     const v = scratchVectors;
 
+    if (needsRespawn) {
+      sphere.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
+      sphere.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      sphere.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      moveAngle.current = 0;
+      mesh.rotation.y = 0;
+      currentRoll.current = 0;
+      clearRespawn();
+      return;
+    }
+
     const pos = sphere.translation();
     v.targetPos.set(pos.x, HOVER_HEIGHT, pos.z);
     
@@ -173,9 +195,19 @@ export default function PodracerController({
     const keys = getKeys();
     const forward = (keys.forward ? 1 : 0) - (keys.back ? 1 : 0);
     const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const wantsBoost = keys.boost && !isBlownOut;
+
+    updateBlowout(delta);
 
     const vel = sphere.linvel();
     let speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
+    
+    const effectiveMaxSpeed = isBlownOut
+      ? TUNING.maxSpeed * BOOST_TUNING.blowoutSpeedPenalty
+      : wantsBoost
+      ? TUNING.maxSpeed * BOOST_TUNING.speedMultiplier
+      : TUNING.maxSpeed;
+    
     const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
     setSpeedRatio(speedRatio);
 
@@ -186,14 +218,31 @@ export default function PodracerController({
     const turnRate = MathUtils.lerp(TUNING.turnRateMax, TUNING.turnRateMin, speedRatio);
     moveAngle.current -= turn * turnRate * delta;
 
+    const isBoosting = wantsBoost && forward > 0 && speed > 10;
+    setIsBoosting(isBoosting);
+
     if (forward > 0) {
-      speed += TUNING.acceleration * delta * (1 - speedRatio);
+      const boostAccel = isBoosting ? TUNING.acceleration * 0.5 : 0;
+      const normalAccel = TUNING.acceleration * (1 - speedRatio);
+      speed += (normalAccel + boostAccel) * delta;
     } else if (forward < 0) {
       speed -= TUNING.braking * delta;
     }
 
     speed *= 1 - TUNING.drag * delta;
-    speed = Math.max(0, Math.min(speed, TUNING.maxSpeed));
+    speed = Math.max(0, Math.min(speed, effectiveMaxSpeed));
+
+    if (isBoosting) {
+      addHeat(BOOST_TUNING.heatGenPerSecond * delta);
+    } else {
+      const isDrifting =
+        Math.abs(turn) > 0.1 && speed > BOOST_TUNING.driftSpeedThreshold;
+      if (isDrifting) {
+        addHeat(-BOOST_TUNING.driftCoolPerSecond * delta);
+      } else {
+        addHeat(-BOOST_TUNING.heatDecayPerSecond * delta);
+      }
+    }
 
     const newVelX = -Math.sin(moveAngle.current) * speed;
     const newVelZ = -Math.cos(moveAngle.current) * speed;
@@ -342,10 +391,9 @@ export default function PodracerController({
           segments={cableSegments}
           radius={0.025}
         />
-
-        <ExhaustParticles />
       </group>
 
+      <ExhaustParticles podracerRef={meshGroupRef} engineGroupRef={engineGroupRef} />
       <DustParticles podracerRef={meshGroupRef} />
     </>
   );
