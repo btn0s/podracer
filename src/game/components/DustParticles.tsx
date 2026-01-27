@@ -7,8 +7,8 @@ import { useSpeedStore } from "../stores/speedStore";
 import { useEngineStore } from "../stores/engineStore";
 
 const TUNING = {
-  particleCount: 2000,
-  lifetime: 12.0,
+  particleCount: 600,
+  lifetime: 8.0,
   emitRateSlow: 0.015,
   emitRateFast: 0.003,
   emitCountBase: 2,
@@ -164,55 +164,48 @@ export function DustParticles({ podracerRef }: DustParticlesProps) {
       lastEmitTime.current = time;
     }
 
+    const i3Stride = 3;
     for (let i = 0; i < T.particleCount; i++) {
-      if (lifetimes[i] <= 0) continue;
+      const life = lifetimes[i];
+      if (life <= 0) continue;
 
-      lifetimes[i] -= delta;
+      const i3 = i * i3Stride;
+      lifetimes[i] = life - delta;
 
-      velocities[i * 3] *= T.dragXZ;
-      velocities[i * 3 + 1] *= T.dragY;
-      velocities[i * 3 + 2] *= T.dragXZ;
+      velocities[i3] *= T.dragXZ;
+      velocities[i3 + 1] *= T.dragY;
+      velocities[i3 + 2] *= T.dragXZ;
 
-      if (velocities[i * 3 + 1] > T.terminalY) {
-        velocities[i * 3 + 1] -= T.gravity * delta;
+      if (velocities[i3 + 1] > T.terminalY) {
+        velocities[i3 + 1] -= T.gravity * delta;
       }
 
-      positions[i * 3] += velocities[i * 3] * delta;
-      positions[i * 3 + 1] += velocities[i * 3 + 1] * delta;
-      positions[i * 3 + 2] += velocities[i * 3 + 2] * delta;
+      positions[i3] += velocities[i3] * delta;
+      positions[i3 + 1] += velocities[i3 + 1] * delta;
+      positions[i3 + 2] += velocities[i3 + 2] * delta;
 
-      if (positions[i * 3 + 1] < T.groundHeight) {
-        positions[i * 3 + 1] = T.groundHeight;
-        velocities[i * 3 + 1] = Math.abs(velocities[i * 3 + 1]) * T.groundBounce;
+      if (positions[i3 + 1] < T.groundHeight) {
+        positions[i3 + 1] = T.groundHeight;
+        velocities[i3 + 1] = Math.abs(velocities[i3 + 1]) * T.groundBounce;
       }
 
       const lifeRatio = lifetimes[i] / maxLifetimes[i];
       const age = 1 - lifeRatio;
 
-      let size: number;
-      if (age < T.peakLifeRatio) {
-        const t = age / T.peakLifeRatio;
-        size = T.sizeStart + t * (T.sizePeak - T.sizeStart);
-      } else {
-        const t = (age - T.peakLifeRatio) / (1 - T.peakLifeRatio);
-        size = T.sizePeak * (1 - t * 0.8);
-      }
+      const size = age < T.peakLifeRatio
+        ? T.sizeStart + (age / T.peakLifeRatio) * (T.sizePeak - T.sizeStart)
+        : T.sizePeak * (1 - ((age - T.peakLifeRatio) / (1 - T.peakLifeRatio)) * 0.8);
 
-      const randomThin = 0.7 + Math.random() * 0.3;
-      const ageThin = age > 0.5 ? 1 - (age - 0.5) * 1.5 : 1;
-      baseSizes[i] = size * randomThin * Math.max(0.1, ageThin);
+      baseSizes[i] = size * Math.max(0.1, age > 0.5 ? 1 - (age - 0.5) * 1.5 : 1);
 
-      const lifeFade = Math.pow(lifeRatio, T.fadeExponent);
-      const lateFade = age > 0.6 ? 1 - (age - 0.6) * 2 : 1;
-      const totalFade = lifeFade * Math.max(0, lateFade) * (0.85 + Math.random() * 0.15);
+      const totalFade = Math.pow(lifeRatio, T.fadeExponent) * Math.max(0, age > 0.6 ? 1 - (age - 0.6) * 2 : 1);
 
-      const b = T.colorBrightnessMin + Math.random() * 0.1;
-      colors[i * 3] = b * T.colorR * totalFade;
-      colors[i * 3 + 1] = b * T.colorG * totalFade;
-      colors[i * 3 + 2] = b * T.colorB * totalFade;
+      colors[i3] = T.colorBrightnessMin * T.colorR * totalFade;
+      colors[i3 + 1] = T.colorBrightnessMin * T.colorG * totalFade;
+      colors[i3 + 2] = T.colorBrightnessMin * T.colorB * totalFade;
 
       if (lifetimes[i] <= 0) {
-        positions[i * 3 + 1] = -1000;
+        positions[i3 + 1] = -1000;
         baseSizes[i] = 0;
       }
     }

@@ -187,32 +187,36 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
       lastEmitTime.current = time;
     }
 
+    const baseHue = T.colorHueBase - heatRatio * T.colorHueHeatShift;
+    const baseLightness = T.colorLightness + heatRatio * T.colorLightnessHeat;
+    const baseSize = T.sizeBase + T.sizeSpeed * speedRatio;
+    
     for (let i = 0; i < T.particleCount; i++) {
-      if (lifetimes[i] <= 0) continue;
+      const life = lifetimes[i];
+      if (life <= 0) continue;
 
-      lifetimes[i] -= delta;
+      const i3 = i * 3;
+      lifetimes[i] = life - delta;
 
-      velocities[i * 3] *= T.drag;
-      velocities[i * 3 + 1] *= T.drag;
-      velocities[i * 3 + 2] *= T.drag;
+      velocities[i3] *= T.drag;
+      velocities[i3 + 1] *= T.drag;
+      velocities[i3 + 2] *= T.drag;
 
-      positions[i * 3] += velocities[i * 3] * delta;
-      positions[i * 3 + 1] += velocities[i * 3 + 1] * delta;
-      positions[i * 3 + 2] += velocities[i * 3 + 2] * delta;
+      positions[i3] += velocities[i3] * delta;
+      positions[i3 + 1] += velocities[i3 + 1] * delta;
+      positions[i3 + 2] += velocities[i3 + 2] * delta;
 
       const lifeRatio = lifetimes[i] / maxLifetimes[i];
 
-      sizes[i] = (T.sizeBase + T.sizeSpeed * speedRatio) * lifeRatio;
+      sizes[i] = baseSize * lifeRatio;
 
-       const hue = Math.max(0, (T.colorHueBase - heatRatio * T.colorHueHeatShift) * lifeRatio);
-       const lightness = (T.colorLightness + heatRatio * T.colorLightnessHeat) * lifeRatio;
-       scratchColor.setHSL(hue, 1, lightness);
-       colors[i * 3] = scratchColor.r;
-       colors[i * 3 + 1] = scratchColor.g;
-       colors[i * 3 + 2] = scratchColor.b;
+      scratchColor.setHSL(Math.max(0, baseHue * lifeRatio), 1, baseLightness * lifeRatio);
+      colors[i3] = scratchColor.r;
+      colors[i3 + 1] = scratchColor.g;
+      colors[i3 + 2] = scratchColor.b;
 
       if (lifetimes[i] <= 0) {
-        positions[i * 3 + 1] = -1000;
+        positions[i3 + 1] = -1000;
         sizes[i] = 0;
       }
     }

@@ -29,7 +29,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec4 color = vec4(0.0);
   float total = 0.0;
   
-  const int samples = 8;
+  const int samples = 5;
   for (int i = 0; i < samples; i++) {
     float t = float(i) / float(samples - 1);
     float weight = 1.0 - t * 0.5;

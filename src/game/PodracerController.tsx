@@ -363,7 +363,7 @@ export default function PodracerController({
     const targetFOV = MathUtils.lerp(CAMERA.restFOV, CAMERA.maxSpeedFOV, speedRatio);
     const fovFactor = 1 - Math.exp(-CAMERA.fovSmoothing * delta);
     currentFOV.current = MathUtils.lerp(currentFOV.current, targetFOV, fovFactor);
-    if (camera instanceof PerspectiveCamera) {
+    if (camera instanceof PerspectiveCamera && Math.abs(camera.fov - currentFOV.current) > 0.1) {
       camera.fov = currentFOV.current;
       camera.updateProjectionMatrix();
     }

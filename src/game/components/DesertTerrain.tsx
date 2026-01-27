@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import * as THREE from "three";
-import { RigidBody, TrimeshCollider, CuboidCollider } from "@react-three/rapier";
+import { RigidBody, CuboidCollider, CylinderCollider, ConeCollider } from "@react-three/rapier";
 
 function simplex2D(x: number, y: number): number {
   const F2 = 0.5 * (Math.sqrt(3) - 1);
@@ -73,7 +73,8 @@ function BigMountain({ position, scale, seed, color = "#6B5344", hasCollider = t
   }
 
   return (
-    <RigidBody type="fixed" position={position} colliders="trimesh">
+    <RigidBody type="fixed" position={position} colliders={false}>
+      <ConeCollider args={[scale[1] * 0.5, scale[0] * 0.4]} position={[0, scale[1] * 0.5, 0]} />
       <mesh geometry={geometry} scale={scale} castShadow receiveShadow>
         <meshStandardMaterial color={color} roughness={0.95} flatShading />
       </mesh>
@@ -105,7 +106,8 @@ function Mesa({ position, scale, seed, hasCollider = true }: Omit<TerrainObjectP
   }
 
   return (
-    <RigidBody type="fixed" position={position} colliders="trimesh">
+    <RigidBody type="fixed" position={position} colliders={false}>
+      <CylinderCollider args={[scale[1] * 0.5, scale[0] * 0.4]} position={[0, scale[1] * 0.5, 0]} />
       <mesh geometry={geometry} scale={scale} castShadow receiveShadow>
         <meshStandardMaterial color="#A0522D" roughness={0.9} flatShading />
       </mesh>
@@ -146,7 +148,8 @@ function RockSpire({ position, scale, seed, hasCollider = true }: SimpleTerrainP
   }
 
   return (
-    <RigidBody type="fixed" position={position} colliders="trimesh">
+    <RigidBody type="fixed" position={position} colliders={false}>
+      <ConeCollider args={[scale * 1.0, scale * 0.25]} position={[0, scale * 1.0, 0]} />
       <mesh geometry={geometry} scale={meshScale} castShadow>
         <meshStandardMaterial color="#8B6914" roughness={0.95} flatShading />
       </mesh>
