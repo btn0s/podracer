@@ -2,13 +2,13 @@ import { create } from "zustand";
 
 export const HEAT_TUNING = {
   maxHeat: 100,
+  overheatExitThreshold: 90,
   heatBuildRate: 40,
   heatDecayRate: 25,
   driftCoolingRate: 50,
   driftSpeedThreshold: 10,
-  // Tuneable: How long you can boost while overheated before entering death spiral
-  overheatWarningTime: 0.5, // Warning beeps start after this many seconds
-  overheatDeathTime: 2.0,   // Death triggers after this many seconds of boosting while overheated
+  overheatWarningTime: 0.5,
+  overheatDeathTime: 1.5,
 } as const;
 
 export const DEATH_TUNING = {
@@ -20,7 +20,7 @@ export const DEATH_TUNING = {
 
 export const COLLISION_TUNING = {
   lethalImpactSpeed: 80,
-  bounceSpeedThreshold: 30,
+  respawnGracePeriod: 500,
 } as const;
 
 export const BOOST_TUNING = {
@@ -38,6 +38,7 @@ interface EngineStoreState {
   isDying: boolean;
   deathTimeRemaining: number;
   needsRespawn: boolean;
+  lastRespawnTime: number;
 
   addHeat: (amount: number) => void;
   coolHeat: (amount: number) => void;
@@ -46,10 +47,12 @@ interface EngineStoreState {
   updateDeath: (delta: number) => void;
   setIsBoosting: (boosting: boolean) => void;
   clearRespawn: () => void;
+  markRespawnComplete: () => void;
   reset: () => void;
 
   canBoost: () => boolean;
   isOverheated: () => boolean;
+  isInRespawnGrace: () => boolean;
 }
 
 export const useEngineStore = create<EngineStoreState>((set, get) => ({
@@ -60,6 +63,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   isDying: false,
   deathTimeRemaining: 0,
   needsRespawn: false,
+  lastRespawnTime: 0,
 
   addHeat: (amount) => {
     const { heat, isDying } = get();
@@ -75,11 +79,11 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   },
 
   coolHeat: (amount) => {
-    const { heat, isDying } = get();
+    const { heat, heatState, isDying } = get();
     if (isDying) return;
 
     const newHeat = Math.max(0, heat - amount);
-    const stillOverheated = newHeat >= HEAT_TUNING.maxHeat;
+    const stillOverheated = heatState === "overheated" && newHeat >= HEAT_TUNING.overheatExitThreshold;
     
     set({ 
       heat: newHeat,
@@ -148,6 +152,8 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
 
   clearRespawn: () => set({ needsRespawn: false }),
 
+  markRespawnComplete: () => set({ lastRespawnTime: Date.now() }),
+
   reset: () =>
     set({
       heat: 0,
@@ -167,5 +173,10 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   isOverheated: () => {
     const { heatState } = get();
     return heatState === "overheated";
+  },
+
+  isInRespawnGrace: () => {
+    const { lastRespawnTime } = get();
+    return Date.now() - lastRespawnTime < COLLISION_TUNING.respawnGracePeriod;
   },
 }));

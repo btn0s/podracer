@@ -145,6 +145,7 @@ export default function PodracerController({
     setIsBoosting,
     updateDeath,
     clearRespawn,
+    markRespawnComplete,
     reset: resetEngine,
   } = useEngineStore();
 
@@ -162,11 +163,15 @@ export default function PodracerController({
   const handleCollision = useCallback((payload: CollisionEnterPayload) => {
     if (!sphereRef.current || !meshGroupRef.current) return;
     
+    const state = useEngineStore.getState();
+    if (state.isDying) return;
+    if (state.isInRespawnGrace()) return;
+    
     const vel = sphereRef.current.linvel();
     const speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
     
     if (speed >= COLLISION_TUNING.lethalImpactSpeed) {
-      useEngineStore.getState().triggerDeath();
+      state.triggerDeath();
     }
   }, []);
 
@@ -196,10 +201,13 @@ export default function PodracerController({
       sphere.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
       sphere.setLinvel({ x: 0, y: 0, z: 0 }, true);
       sphere.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      sphere.resetForces(true);
+      sphere.resetTorques(true);
       moveAngle.current = 0;
       mesh.rotation.y = 0;
       currentRoll.current = 0;
       resetEngine();
+      markRespawnComplete();
       clearRespawn();
       return;
     }
