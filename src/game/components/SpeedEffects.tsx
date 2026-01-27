@@ -83,13 +83,14 @@ RadialBlur.displayName = "RadialBlur";
 
 export function SpeedEffects() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, isBoosting, isDying } = useEngineStore(
+  const { heat, isBoosting, playerState } = useEngineStore(
     useShallow((state) => ({
       heat: state.heat,
       isBoosting: state.isBoosting,
-      isDying: state.isDying,
+      playerState: state.playerState,
     }))
   );
+  const isDying = playerState === "dying";
   const smoothedSpeedRef = useRef(0);
   const smoothedBoostRef = useRef(0);
   const chromaticOffsetRef = useRef(new Vector2(0, 0));

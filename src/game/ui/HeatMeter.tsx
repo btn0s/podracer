@@ -6,14 +6,15 @@ import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
 export function HeatMeter() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, heatState, isBoosting, isDying } = useEngineStore(
+  const { heat, heatState, isBoosting, playerState } = useEngineStore(
     useShallow((state) => ({
       heat: state.heat,
       heatState: state.heatState,
       isBoosting: state.isBoosting,
-      isDying: state.isDying,
+      playerState: state.playerState,
     }))
   );
+  const isDying = playerState === "dying";
 
   const speed = Math.round(speedRatio * 600);
   const heatPercent = heat / HEAT_TUNING.maxHeat;

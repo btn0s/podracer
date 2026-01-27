@@ -135,17 +135,14 @@ export default function PodracerController({
   const { camera } = useThree();
 
   const {
-    isBoosting: storeIsBoosting,
-    isDying,
-    needsRespawn,
+    playerState,
     addHeat,
     coolHeat,
-    updateOverheat,
-    triggerDeath,
+    tickStateTimer,
+    tickOverheatTimer,
     setIsBoosting,
-    updateDeath,
-    clearRespawn,
-    markRespawnComplete,
+    die,
+    respawn,
     reset: resetEngine,
   } = useEngineStore();
 
@@ -163,15 +160,14 @@ export default function PodracerController({
   const handleCollision = useCallback((payload: CollisionEnterPayload) => {
     if (!sphereRef.current || !meshGroupRef.current) return;
     
-    const state = useEngineStore.getState();
-    if (state.isDying) return;
-    if (state.isInRespawnGrace()) return;
+    const { playerState, die } = useEngineStore.getState();
+    if (playerState !== "alive") return;
     
     const vel = sphereRef.current.linvel();
     const speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
     
     if (speed >= COLLISION_TUNING.lethalImpactSpeed) {
-      state.triggerDeath();
+      die();
     }
   }, []);
 
@@ -197,7 +193,9 @@ export default function PodracerController({
     const cameraArm = cameraArmRef.current;
     const v = scratchVectors;
 
-    if (needsRespawn) {
+    tickStateTimer(delta);
+    
+    if (playerState === "respawning") {
       sphere.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
       sphere.setLinvel({ x: 0, y: 0, z: 0 }, true);
       sphere.setAngvel({ x: 0, y: 0, z: 0 }, true);
@@ -206,13 +204,11 @@ export default function PodracerController({
       moveAngle.current = 0;
       mesh.rotation.y = 0;
       currentRoll.current = 0;
-      resetEngine();
-      markRespawnComplete();
-      clearRespawn();
+      respawn();
       return;
     }
-
-    updateDeath(delta);
+    
+    const isDying = playerState === "dying";
 
     const pos = sphere.translation();
     v.targetPos.set(pos.x, HOVER_HEIGHT, pos.z);
@@ -281,7 +277,7 @@ export default function PodracerController({
       }
     }
 
-    updateOverheat(delta, isBoosting);
+    tickOverheatTimer(delta, isBoosting);
 
     const newVelX = -Math.sin(moveAngle.current) * speed;
     const newVelZ = -Math.cos(moveAngle.current) * speed;

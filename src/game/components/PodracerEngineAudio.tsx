@@ -12,14 +12,15 @@ import { Controls } from "../Scene";
 
 export function PodracerEngineAudio() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, heatState, isBoosting, isDying } = useEngineStore(
+  const { heat, heatState, isBoosting, playerState } = useEngineStore(
     useShallow((state) => ({
       heat: state.heat,
       heatState: state.heatState,
       isBoosting: state.isBoosting,
-      isDying: state.isDying,
+      playerState: state.playerState,
     }))
   );
+  const isDying = playerState === "dying";
   const [, getKeys] = useKeyboardControls<Controls>();
   
   const synthRef = useRef<PodracerEngineSynth | null>(null);

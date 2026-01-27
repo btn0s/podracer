@@ -16,11 +16,11 @@ export const DEATH_TUNING = {
   deathDragMultiplier: 3,
   deathSteerNoise: 4,
   deathSteerNoiseFreq: 8,
+  immunityDuration: 0.5,
 } as const;
 
 export const COLLISION_TUNING = {
   lethalImpactSpeed: 80,
-  respawnGracePeriod: 500,
 } as const;
 
 export const BOOST_TUNING = {
@@ -28,59 +28,78 @@ export const BOOST_TUNING = {
   boostAccelMultiplier: 0.5,
 } as const;
 
-type HeatState = "normal" | "overheated";
+export type PlayerState = "alive" | "dying" | "respawning" | "immune";
+export type HeatState = "normal" | "overheated";
 
-interface EngineStoreState {
+interface EngineState {
+  playerState: PlayerState;
+  stateTimer: number;
   heat: number;
   heatState: HeatState;
   overheatBoostTime: number;
   isBoosting: boolean;
-  isDying: boolean;
-  deathTimeRemaining: number;
-  needsRespawn: boolean;
-  lastRespawnTime: number;
-
-  addHeat: (amount: number) => void;
-  coolHeat: (amount: number) => void;
-  updateOverheat: (delta: number, stillBoosting: boolean) => void;
-  triggerDeath: () => void;
-  updateDeath: (delta: number) => void;
-  setIsBoosting: (boosting: boolean) => void;
-  clearRespawn: () => void;
-  markRespawnComplete: () => void;
-  reset: () => void;
-
-  canBoost: () => boolean;
-  isOverheated: () => boolean;
-  isInRespawnGrace: () => boolean;
 }
 
-export const useEngineStore = create<EngineStoreState>((set, get) => ({
+interface EngineActions {
+  die: () => void;
+  respawn: () => void;
+  addHeat: (amount: number) => void;
+  coolHeat: (amount: number) => void;
+  tickStateTimer: (delta: number) => void;
+  tickOverheatTimer: (delta: number, isBoosting: boolean) => void;
+  setIsBoosting: (v: boolean) => void;
+  reset: () => void;
+}
+
+export type EngineStore = EngineState & EngineActions;
+
+const INITIAL_STATE: EngineState = {
+  playerState: "alive",
+  stateTimer: 0,
   heat: 0,
   heatState: "normal",
   overheatBoostTime: 0,
   isBoosting: false,
-  isDying: false,
-  deathTimeRemaining: 0,
-  needsRespawn: false,
-  lastRespawnTime: 0,
+};
+
+export const useEngineStore = create<EngineStore>((set, get) => ({
+  ...INITIAL_STATE,
+
+  die: () => {
+    const { playerState } = get();
+    if (playerState !== "alive") return;
+    
+    set({
+      playerState: "dying",
+      stateTimer: DEATH_TUNING.deathDuration,
+      isBoosting: false,
+      heat: 0,
+      heatState: "normal",
+      overheatBoostTime: 0,
+    });
+  },
+
+  respawn: () => {
+    set({
+      playerState: "immune",
+      stateTimer: DEATH_TUNING.immunityDuration,
+    });
+  },
 
   addHeat: (amount) => {
-    const { heat, isDying } = get();
-    if (isDying) return;
+    const { playerState, heat } = get();
+    if (playerState !== "alive" && playerState !== "immune") return;
 
     const newHeat = Math.min(heat + amount, HEAT_TUNING.maxHeat);
-    const nowOverheated = newHeat >= HEAT_TUNING.maxHeat;
-    
     set({ 
       heat: newHeat,
-      heatState: nowOverheated ? "overheated" : "normal",
+      heatState: newHeat >= HEAT_TUNING.maxHeat ? "overheated" : "normal",
     });
   },
 
   coolHeat: (amount) => {
-    const { heat, heatState, isDying } = get();
-    if (isDying) return;
+    const { playerState, heat, heatState } = get();
+    if (playerState !== "alive" && playerState !== "immune") return;
 
     const newHeat = Math.max(0, heat - amount);
     const stillOverheated = heatState === "overheated" && newHeat >= HEAT_TUNING.overheatExitThreshold;
@@ -92,91 +111,49 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     });
   },
 
-  updateOverheat: (delta, isBoosting) => {
-    const { heatState, overheatBoostTime, isDying } = get();
+  tickStateTimer: (delta) => {
+    const { playerState, stateTimer } = get();
     
-    // Guard: Do nothing if already dying or not in overheat state
-    if (isDying) return;
-    if (heatState !== "overheated") {
-      // Not overheated - reset timer and exit
-      if (overheatBoostTime > 0) {
-        set({ overheatBoostTime: 0 });
+    if (playerState === "dying") {
+      const newTimer = stateTimer - delta;
+      if (newTimer <= 0) {
+        set({ playerState: "respawning", stateTimer: 0 });
+      } else {
+        set({ stateTimer: newTimer });
       }
+    } else if (playerState === "immune") {
+      const newTimer = stateTimer - delta;
+      if (newTimer <= 0) {
+        set({ playerState: "alive", stateTimer: 0 });
+      } else {
+        set({ stateTimer: newTimer });
+      }
+    }
+  },
+
+  tickOverheatTimer: (delta, isBoosting) => {
+    const { playerState, heatState, overheatBoostTime } = get();
+    
+    if (playerState !== "alive" && playerState !== "immune") return;
+    
+    if (heatState !== "overheated") {
+      if (overheatBoostTime > 0) set({ overheatBoostTime: 0 });
       return;
     }
 
-    // In overheat state - only accumulate death timer if ACTIVELY BOOSTING
     if (isBoosting) {
       const newTime = overheatBoostTime + delta;
       if (newTime >= HEAT_TUNING.overheatDeathTime) {
-        get().triggerDeath();
+        get().die();
       } else {
         set({ overheatBoostTime: newTime });
       }
-    } else {
-      // Not boosting while overheated - reset the death timer
-      if (overheatBoostTime > 0) {
-        set({ overheatBoostTime: 0 });
-      }
+    } else if (overheatBoostTime > 0) {
+      set({ overheatBoostTime: 0 });
     }
   },
 
-  triggerDeath: () => {
-    set({
-      isDying: true,
-      deathTimeRemaining: DEATH_TUNING.deathDuration,
-      isBoosting: false,
-      heat: 0,
-      heatState: "normal",
-      overheatBoostTime: 0,
-    });
-  },
+  setIsBoosting: (v) => set({ isBoosting: v }),
 
-  updateDeath: (delta) => {
-    const { isDying, deathTimeRemaining } = get();
-    if (!isDying) return;
-
-    const newTime = deathTimeRemaining - delta;
-    if (newTime <= 0) {
-      set({
-        isDying: false,
-        deathTimeRemaining: 0,
-        needsRespawn: true,
-      });
-    } else {
-      set({ deathTimeRemaining: newTime });
-    }
-  },
-
-  setIsBoosting: (boosting) => set({ isBoosting: boosting }),
-
-  clearRespawn: () => set({ needsRespawn: false }),
-
-  markRespawnComplete: () => set({ lastRespawnTime: Date.now() }),
-
-  reset: () =>
-    set({
-      heat: 0,
-      heatState: "normal",
-      overheatBoostTime: 0,
-      isBoosting: false,
-      isDying: false,
-      deathTimeRemaining: 0,
-      needsRespawn: false,
-    }),
-
-  canBoost: () => {
-    const { isDying } = get();
-    return !isDying;
-  },
-
-  isOverheated: () => {
-    const { heatState } = get();
-    return heatState === "overheated";
-  },
-
-  isInRespawnGrace: () => {
-    const { lastRespawnTime } = get();
-    return Date.now() - lastRespawnTime < COLLISION_TUNING.respawnGracePeriod;
-  },
+  reset: () => set(INITIAL_STATE),
 }));

@@ -44,13 +44,14 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
   const lastEmitTime = useRef(0);
   const nextParticle = useRef(0);
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, isBoosting, isDying } = useEngineStore(
+  const { heat, isBoosting, playerState } = useEngineStore(
     useShallow((state) => ({
       heat: state.heat,
       isBoosting: state.isBoosting,
-      isDying: state.isDying,
+      playerState: state.playerState,
     }))
   );
+  const isDying = playerState === "dying";
 
   const data = useMemo(() => {
     const count = TUNING.particleCount;
