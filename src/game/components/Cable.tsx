@@ -51,6 +51,9 @@ export function Cable({
     return Array.from({ length: segments + 1 }, () => new Vector3());
   }, [segments]);
 
+  const prevPointsRef = useRef<Vector3[]>([]);
+  const MOVEMENT_THRESHOLD = 0.01;
+
   useEffect(() => {
     if (!meshRef.current) return;
 
@@ -88,6 +91,31 @@ export function Cable({
       !curveRef.current
     )
       return;
+
+    // Check if cable has moved enough to warrant geometry update
+    let needsUpdate = prevPointsRef.current.length === 0;
+    if (!needsUpdate) {
+      for (let i = 0; i < cablePoints.current.length; i++) {
+        if (
+          cablePoints.current[i].distanceToSquared(prevPointsRef.current[i]) >
+          MOVEMENT_THRESHOLD * MOVEMENT_THRESHOLD
+        ) {
+          needsUpdate = true;
+          break;
+        }
+      }
+    }
+
+    if (!needsUpdate) return;
+
+    // Cache current positions for next frame comparison
+    if (prevPointsRef.current.length === 0) {
+      prevPointsRef.current = cablePoints.current.map((p) => p.clone());
+    } else {
+      for (let i = 0; i < cablePoints.current.length; i++) {
+        prevPointsRef.current[i].copy(cablePoints.current[i]);
+      }
+    }
 
     for (let i = 0; i < cablePoints.current.length; i++) {
       scratchVectors[i].copy(cablePoints.current[i]);

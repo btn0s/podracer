@@ -65,6 +65,8 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
     }
   }, [data]);
 
+  const scratchColor = useMemo(() => new THREE.Color(), []);
+
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
@@ -167,11 +169,11 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
 
           sizes[i] = T.sizeBase + T.sizeSpeed * speedRatio;
 
-          const hue = Math.max(0, T.colorHueBase - heatRatio * T.colorHueHeatShift + Math.random() * 0.02);
-          const color = new THREE.Color().setHSL(hue, 1, T.colorLightness + heatRatio * T.colorLightnessHeat);
-          colors[i * 3] = color.r;
-          colors[i * 3 + 1] = color.g;
-          colors[i * 3 + 2] = color.b;
+           const hue = Math.max(0, T.colorHueBase - heatRatio * T.colorHueHeatShift + Math.random() * 0.02);
+           scratchColor.setHSL(hue, 1, T.colorLightness + heatRatio * T.colorLightnessHeat);
+           colors[i * 3] = scratchColor.r;
+           colors[i * 3 + 1] = scratchColor.g;
+           colors[i * 3 + 2] = scratchColor.b;
         }
       }
 
@@ -195,12 +197,12 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
 
       sizes[i] = (T.sizeBase + T.sizeSpeed * speedRatio) * lifeRatio;
 
-      const hue = Math.max(0, (T.colorHueBase - heatRatio * T.colorHueHeatShift) * lifeRatio);
-      const lightness = (T.colorLightness + heatRatio * T.colorLightnessHeat) * lifeRatio;
-      const color = new THREE.Color().setHSL(hue, 1, lightness);
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
+       const hue = Math.max(0, (T.colorHueBase - heatRatio * T.colorHueHeatShift) * lifeRatio);
+       const lightness = (T.colorLightness + heatRatio * T.colorLightnessHeat) * lifeRatio;
+       scratchColor.setHSL(hue, 1, lightness);
+       colors[i * 3] = scratchColor.r;
+       colors[i * 3 + 1] = scratchColor.g;
+       colors[i * 3 + 2] = scratchColor.b;
 
       if (lifetimes[i] <= 0) {
         positions[i * 3 + 1] = -1000;

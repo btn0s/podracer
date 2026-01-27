@@ -85,6 +85,7 @@ export function SpeedEffects() {
   const { heat, isBoosting, isDying } = useEngineStore();
   const smoothedSpeedRef = useRef(0);
   const smoothedBoostRef = useRef(0);
+  const chromaticOffsetRef = useRef(new Vector2(0, 0));
 
   useFrame((_, delta) => {
     const smoothing = 1 - Math.exp(-3 * delta);
@@ -94,14 +95,16 @@ export function SpeedEffects() {
     const targetBoost = isBoosting ? 1 : 0;
     smoothedBoostRef.current +=
       (targetBoost - smoothedBoostRef.current) * smoothing;
+
+    const heatRatio = heat / HEAT_TUNING.maxHeat;
+    const chromaticOffset = smoothedSpeedRef.current * 0.008 + smoothedBoostRef.current * 0.006 + heatRatio * 0.004;
+    chromaticOffsetRef.current.set(chromaticOffset, chromaticOffset);
   });
 
-  const heatRatio = heat / HEAT_TUNING.maxHeat;
   const boostIntensity = smoothedBoostRef.current;
   const blowoutFlash = isDying ? 0.3 : 0;
 
   const radialBlurIntensity = smoothedSpeedRef.current * 1.2 + boostIntensity * 0.8;
-  const chromaticOffset = smoothedSpeedRef.current * 0.008 + boostIntensity * 0.006 + heatRatio * 0.004;
   const vignetteDarkness = 0.3 + smoothedSpeedRef.current * 0.5 + boostIntensity * 0.2 + blowoutFlash;
   const vignetteOffset = 0.2 + smoothedSpeedRef.current * 0.3 + boostIntensity * 0.15;
 
@@ -111,7 +114,7 @@ export function SpeedEffects() {
 
       <ChromaticAberration
         blendFunction={BlendFunction.NORMAL}
-        offset={new Vector2(chromaticOffset, chromaticOffset)}
+        offset={chromaticOffsetRef.current}
         radialModulation={true}
         modulationOffset={0.5}
       />

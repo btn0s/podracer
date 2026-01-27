@@ -148,10 +148,16 @@ export default function PodracerController({
     reset: resetEngine,
   } = useEngineStore();
 
-  const moveAngle = useRef(0);
-  const currentRoll = useRef(0);
-  const cameraInitialized = useRef(false);
-  const currentFOV = useRef(CAMERA.restFOV);
+   const moveAngle = useRef(0);
+   const currentRoll = useRef(0);
+   const cameraInitialized = useRef(false);
+   const currentFOV = useRef(CAMERA.restFOV);
+   const cachedNoiseRef = useRef({
+     lowX: 0, lowY: 0, lowZ: 0,
+     midX: 0, midY: 0,
+     highX: 0, highY: 0,
+     frameCount: 0,
+   });
 
   const handleCollision = useCallback((payload: CollisionEnterPayload) => {
     if (!sphereRef.current || !meshGroupRef.current) return;
@@ -322,21 +328,28 @@ export default function PodracerController({
     cameraArm.position.set(0, CAMERA.armHeight, dynamicArmLength);
     cameraArm.getWorldPosition(v.worldCamPos);
     
-    const now = state.clock.elapsedTime;
-    const shakeIntensity = speedRatio * speedRatio;
-    if (shakeIntensity > 0.001) {
-      const lowX = simplex2D(now * CAMERA.shakeFrequencyLow, 0);
-      const lowY = simplex2D(0, now * CAMERA.shakeFrequencyLow);
-      const midX = simplex2D(now * CAMERA.shakeFrequencyMid, 100);
-      const midY = simplex2D(100, now * CAMERA.shakeFrequencyMid);
-      const highX = simplex2D(now * CAMERA.shakeFrequencyHigh, 200);
-      const highY = simplex2D(200, now * CAMERA.shakeFrequencyHigh);
-      const lowZ = simplex2D(now * CAMERA.shakeFrequencyLow, 300);
-      
-      v.worldCamPos.x += (lowX * 0.5 + midX * 0.3 + highX * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
-      v.worldCamPos.y += (lowY * 0.5 + midY * 0.3 + highY * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
-      v.worldCamPos.z += lowZ * shakeIntensity * CAMERA.shakeAmplitudeZ;
-    }
+     const now = state.clock.elapsedTime;
+     const shakeIntensity = speedRatio * speedRatio;
+     
+     // Camera shake with frame-skip caching (recompute every 3 frames)
+     const cached = cachedNoiseRef.current;
+     cached.frameCount++;
+     if (cached.frameCount >= 3) {
+       cached.frameCount = 0;
+       cached.lowX = simplex2D(now * CAMERA.shakeFrequencyLow, 0);
+       cached.lowY = simplex2D(0, now * CAMERA.shakeFrequencyLow);
+       cached.midX = simplex2D(now * CAMERA.shakeFrequencyMid, 100);
+       cached.midY = simplex2D(100, now * CAMERA.shakeFrequencyMid);
+       cached.highX = simplex2D(now * CAMERA.shakeFrequencyHigh, 200);
+       cached.highY = simplex2D(200, now * CAMERA.shakeFrequencyHigh);
+       cached.lowZ = simplex2D(now * CAMERA.shakeFrequencyLow, 300);
+     }
+     
+     if (shakeIntensity > 0.001) {
+       v.worldCamPos.x += (cached.lowX * 0.5 + cached.midX * 0.3 + cached.highX * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
+       v.worldCamPos.y += (cached.lowY * 0.5 + cached.midY * 0.3 + cached.highY * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
+       v.worldCamPos.z += cached.lowZ * shakeIntensity * CAMERA.shakeAmplitudeZ;
+     }
     
     camera.position.copy(v.worldCamPos);
     
