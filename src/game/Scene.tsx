@@ -11,6 +11,8 @@ import { InfiniteGround } from "./components/InfiniteGround";
 import { SpeedEffects } from "./components/SpeedEffects";
 import { SpeedLines } from "./components/SpeedLines";
 import { EngineAudio } from "./components/EngineAudio";
+import { DesertTerrain } from "./components/DesertTerrain";
+
 
 export enum Controls {
   forward = "forward",
@@ -40,6 +42,7 @@ function GameWorld() {
         <Physics>
           <InfiniteGround playerRef={playerRef} />
           <PodracerController physicsRef={playerRef} />
+          <DesertTerrain />
         </Physics>
       </Suspense>
       <SpeedEffects />

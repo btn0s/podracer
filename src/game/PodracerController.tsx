@@ -2,14 +2,14 @@
 
 import { RigidBody, BallCollider } from "@react-three/rapier";
 import { useRef, useMemo } from "react";
-import { useFrame } from "@react-three/fiber";
-import { OrbitControls, useKeyboardControls } from "@react-three/drei";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useKeyboardControls } from "@react-three/drei";
 import type { RapierRigidBody } from "@react-three/rapier";
-import type { Group } from "three";
+import type { Group, Object3D } from "three";
 import { Vector3, MathUtils, PerspectiveCamera } from "three";
-import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { Cable } from "./components/Cable";
 import { ExhaustParticles } from "./components/ExhaustParticles";
+import { DustParticles } from "./components/DustParticles";
 import { Controls } from "./Scene";
 import { useSpeedStore } from "./stores/speedStore";
 
@@ -77,27 +77,28 @@ const HOVER_HEIGHT = 1.0;
 const MESH_SMOOTHING = 50;
 
 const TUNING = {
-  acceleration: 150,
-  braking: 100,
-  maxSpeed: 200,
-  drag: 0.4,
+  acceleration: 250,
+  braking: 120,
+  maxSpeed: 250,
+  drag: 0.3,
   turnRateMax: 3.0,
   turnRateMin: 0.4,
-  driftFactor: 0.92,
+  driftFactor: 0.25,
 };
 
 const CAMERA = {
-  chaseDistance: 28,
-  chaseHeight: 10,
-  positionSmoothing: 6,
-  returnDelay: 0.8,
-  // FOV settings
-  restFOV: 60,
-  maxSpeedFOV: 95,
-  fovSmoothing: 4,
-  // Camera shake settings
-  shakeAmplitude: 0.04, // Max shake offset (subtle)
-  shakeFrequency: 8, // Noise frequency
+  armLength: 12,
+  armLengthMax: 18,
+  armHeight: 5,
+  lookAheadDistance: 8,
+  restFOV: 55,
+  maxSpeedFOV: 105,
+  fovSmoothing: 6,
+  shakeAmplitudeXY: 0.25,
+  shakeAmplitudeZ: 0.15,
+  shakeFrequencyLow: 6,
+  shakeFrequencyMid: 15,
+  shakeFrequencyHigh: 35,
 };
 
 const VISUALS = {
@@ -126,15 +127,13 @@ export default function PodracerController({
   const meshGroupRef = useRef<Group>(null);
   const engineGroupRef = useRef<Group>(null);
   const cockpitRef = useRef<Group>(null);
-  const orbitRef = useRef<OrbitControlsImpl>(null);
+  const cameraArmRef = useRef<Object3D>(null);
   const [, getKeys] = useKeyboardControls<Controls>();
   const setSpeedRatio = useSpeedStore((state) => state.setSpeedRatio);
+  const { camera } = useThree();
 
   const moveAngle = useRef(0);
   const currentRoll = useRef(0);
-  const isUserOrbiting = useRef(false);
-  const orbitEndTime = useRef(0);
-  const clockElapsedRef = useRef(0);
   const cameraInitialized = useRef(false);
   const currentFOV = useRef(CAMERA.restFOV);
 
@@ -146,19 +145,18 @@ export default function PodracerController({
   const scratchVectors = useMemo(
     () => ({
       targetPos: new Vector3(),
-      behindDir: new Vector3(),
-      targetCamPos: new Vector3(),
+      worldCamPos: new Vector3(),
+      lookAtTarget: new Vector3(),
     }),
     []
   );
 
   useFrame((state, delta) => {
-    clockElapsedRef.current = state.clock.elapsedTime;
-
-    if (!sphereRef.current || !meshGroupRef.current) return;
+    if (!sphereRef.current || !meshGroupRef.current || !cameraArmRef.current) return;
 
     const sphere = sphereRef.current;
     const mesh = meshGroupRef.current;
+    const cameraArm = cameraArmRef.current;
     const v = scratchVectors;
 
     const pos = sphere.translation();
@@ -205,9 +203,6 @@ export default function PodracerController({
     while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
     mesh.rotation.y += angleDiff * TUNING.driftFactor;
-    
-    const sinH = Math.sin(mesh.rotation.y);
-    const cosH = Math.cos(mesh.rotation.y);
 
     const targetRoll = -turn * VISUALS.engineRollAngle;
     currentRoll.current = MathUtils.lerp(
@@ -249,66 +244,48 @@ export default function PodracerController({
       RIGHT_ENGINE_CABLE_ATTACH.z
     );
 
+    const dynamicArmLength = MathUtils.lerp(CAMERA.armLength, CAMERA.armLengthMax, speedRatio);
+    cameraArm.position.set(0, CAMERA.armHeight, dynamicArmLength);
+    cameraArm.getWorldPosition(v.worldCamPos);
+    
     const now = state.clock.elapsedTime;
-    const shouldChase =
-      !isUserOrbiting.current && now - orbitEndTime.current > CAMERA.returnDelay;
-
-    if (shouldChase) {
-      v.behindDir.set(sinH, 0, cosH);
-      v.targetCamPos.set(
-        mesh.position.x + v.behindDir.x * CAMERA.chaseDistance,
-        HOVER_HEIGHT + CAMERA.chaseHeight,
-        mesh.position.z + v.behindDir.z * CAMERA.chaseDistance
-      );
-      const posFactor = 1 - Math.exp(-CAMERA.positionSmoothing * delta);
-      state.camera.position.lerp(v.targetCamPos, posFactor);
+    const shakeIntensity = speedRatio * speedRatio;
+    if (shakeIntensity > 0.001) {
+      const lowX = simplex2D(now * CAMERA.shakeFrequencyLow, 0);
+      const lowY = simplex2D(0, now * CAMERA.shakeFrequencyLow);
+      const midX = simplex2D(now * CAMERA.shakeFrequencyMid, 100);
+      const midY = simplex2D(100, now * CAMERA.shakeFrequencyMid);
+      const highX = simplex2D(now * CAMERA.shakeFrequencyHigh, 200);
+      const highY = simplex2D(200, now * CAMERA.shakeFrequencyHigh);
+      const lowZ = simplex2D(now * CAMERA.shakeFrequencyLow, 300);
       
-      const shakeIntensity = speedRatio * speedRatio * CAMERA.shakeAmplitude;
-      if (shakeIntensity > 0.001) {
-        const shakeX = simplex2D(now * CAMERA.shakeFrequency, 0) * shakeIntensity;
-        const shakeY = simplex2D(0, now * CAMERA.shakeFrequency) * shakeIntensity;
-        state.camera.position.x += shakeX;
-        state.camera.position.y += shakeY;
-      }
-      
-      state.camera.lookAt(mesh.position);
+      v.worldCamPos.x += (lowX * 0.5 + midX * 0.3 + highX * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
+      v.worldCamPos.y += (lowY * 0.5 + midY * 0.3 + highY * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
+      v.worldCamPos.z += lowZ * shakeIntensity * CAMERA.shakeAmplitudeZ;
     }
     
+    camera.position.copy(v.worldCamPos);
+    
+    // Look ahead of the racer
+    v.lookAtTarget.set(
+      mesh.position.x - Math.sin(mesh.rotation.y) * CAMERA.lookAheadDistance,
+      mesh.position.y,
+      mesh.position.z - Math.cos(mesh.rotation.y) * CAMERA.lookAheadDistance
+    );
+    camera.lookAt(v.lookAtTarget);
+    
+    // FOV based on speed
     const targetFOV = MathUtils.lerp(CAMERA.restFOV, CAMERA.maxSpeedFOV, speedRatio);
     const fovFactor = 1 - Math.exp(-CAMERA.fovSmoothing * delta);
     currentFOV.current = MathUtils.lerp(currentFOV.current, targetFOV, fovFactor);
-    if (state.camera instanceof PerspectiveCamera) {
-      state.camera.fov = currentFOV.current;
-      state.camera.updateProjectionMatrix();
-    }
-
-    if (orbitRef.current) {
-      orbitRef.current.target.set(pos.x, pos.y, pos.z);
+    if (camera instanceof PerspectiveCamera) {
+      camera.fov = currentFOV.current;
+      camera.updateProjectionMatrix();
     }
   });
 
-  const handleOrbitStart = () => {
-    isUserOrbiting.current = true;
-  };
-
-  const handleOrbitEnd = () => {
-    isUserOrbiting.current = false;
-    orbitEndTime.current = clockElapsedRef.current;
-  };
-
   return (
     <>
-      <OrbitControls
-        ref={orbitRef}
-        enablePan={false}
-        minDistance={10}
-        maxDistance={50}
-        maxPolarAngle={Math.PI / 2.2}
-        minPolarAngle={0.3}
-        onStart={handleOrbitStart}
-        onEnd={handleOrbitEnd}
-      />
-
       <RigidBody
         ref={sphereRef}
         position={position}
@@ -327,6 +304,8 @@ export default function PodracerController({
       </RigidBody>
 
       <group ref={meshGroupRef}>
+        <object3D ref={cameraArmRef} />
+
         <group ref={engineGroupRef}>
           <mesh position={[-1.5, 0, 0]} castShadow>
             <boxGeometry args={[2, 0.5, 4]} />
@@ -366,6 +345,8 @@ export default function PodracerController({
 
         <ExhaustParticles />
       </group>
+
+      <DustParticles podracerRef={meshGroupRef} />
     </>
   );
 }

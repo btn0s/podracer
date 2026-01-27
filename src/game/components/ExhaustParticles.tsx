@@ -5,12 +5,14 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
 
-const PARTICLE_COUNT = 60;
-const PARTICLE_LIFETIME = 0.6;
-const EMIT_RATE_MIN = 0.05;
-const EMIT_RATE_MAX = 0.015;
+const PARTICLE_COUNT = 200;
+const PARTICLE_LIFETIME = 1.2;
+const EMIT_RATE_MIN = 0.03;
+const EMIT_RATE_MAX = 0.008;
 const HIDDEN_Y = -1000;
 const ENGINE_EXHAUST_Z_OFFSET = -2.2;
+const BASE_PARTICLE_SIZE = 0.5;
+const MAX_PARTICLE_SIZE = 0.8;
 
 interface ParticleData {
   positions: Float32Array;
@@ -121,10 +123,10 @@ function EngineExhaust({ engineOffset }: EngineExhaustProps) {
           const spreadY = (Math.random() - 0.5) * 1;
           velocities[i * 3] = spreadX;
           velocities[i * 3 + 1] = spreadY + 0.5;
-          velocities[i * 3 + 2] = -8 - speedRatio * 12;
+          velocities[i * 3 + 2] = -12 - speedRatio * 20;
 
           lifetimes[i] = PARTICLE_LIFETIME;
-          sizes[i] = 0.3 + Math.random() * 0.2;
+          sizes[i] = BASE_PARTICLE_SIZE + Math.random() * 0.3;
 
           const hue = 0.08 + Math.random() * 0.05;
           const color = new THREE.Color().setHSL(hue, 1, 0.6);
@@ -147,7 +149,7 @@ function EngineExhaust({ engineOffset }: EngineExhaustProps) {
         positions[i * 3 + 2] += velocities[i * 3 + 2] * delta;
 
         const lifeRatio = lifetimes[i] / PARTICLE_LIFETIME;
-        sizes[i] = (0.3 + Math.random() * 0.1) * lifeRatio * (0.5 + speedRatio);
+        sizes[i] = (BASE_PARTICLE_SIZE + Math.random() * 0.2) * lifeRatio * (0.6 + speedRatio * 0.8);
 
         const fadeHue = 0.08 * lifeRatio + 0.02 * (1 - lifeRatio);
         const color = new THREE.Color().setHSL(fadeHue, 1, 0.5 * lifeRatio);
