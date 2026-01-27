@@ -6,10 +6,65 @@ import { useFrame } from "@react-three/fiber";
 import { OrbitControls, useKeyboardControls } from "@react-three/drei";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { Group } from "three";
-import { Vector3, MathUtils } from "three";
+import { Vector3, MathUtils, PerspectiveCamera } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { Cable } from "./components/Cable";
 import { Controls } from "./Scene";
+
+function simplex2D(x: number, y: number): number {
+  const F2 = 0.5 * (Math.sqrt(3) - 1);
+  const G2 = (3 - Math.sqrt(3)) / 6;
+  
+  const s = (x + y) * F2;
+  const i = Math.floor(x + s);
+  const j = Math.floor(y + s);
+  
+  const t = (i + j) * G2;
+  const X0 = i - t;
+  const Y0 = j - t;
+  const x0 = x - X0;
+  const y0 = y - Y0;
+  
+  const i1 = x0 > y0 ? 1 : 0;
+  const j1 = x0 > y0 ? 0 : 1;
+  
+  const x1 = x0 - i1 + G2;
+  const y1 = y0 - j1 + G2;
+  const x2 = x0 - 1 + 2 * G2;
+  const y2 = y0 - 1 + 2 * G2;
+  
+  const hash = (n: number) => {
+    const h = Math.sin(n * 127.1 + n * 311.7) * 43758.5453;
+    return h - Math.floor(h);
+  };
+  
+  const grad = (h: number, gx: number, gy: number) => {
+    const angle = h * Math.PI * 2;
+    return Math.cos(angle) * gx + Math.sin(angle) * gy;
+  };
+  
+  let n0 = 0, n1 = 0, n2 = 0;
+  
+  let t0 = 0.5 - x0 * x0 - y0 * y0;
+  if (t0 >= 0) {
+    t0 *= t0;
+    n0 = t0 * t0 * grad(hash(i + j * 57), x0, y0);
+  }
+  
+  let t1 = 0.5 - x1 * x1 - y1 * y1;
+  if (t1 >= 0) {
+    t1 *= t1;
+    n1 = t1 * t1 * grad(hash((i + i1) + (j + j1) * 57), x1, y1);
+  }
+  
+  let t2 = 0.5 - x2 * x2 - y2 * y2;
+  if (t2 >= 0) {
+    t2 *= t2;
+    n2 = t2 * t2 * grad(hash((i + 1) + (j + 1) * 57), x2, y2);
+  }
+  
+  return 70 * (n0 + n1 + n2);
+}
 
 const LEFT_ENGINE_CABLE_ATTACH = new Vector3(-1.5, 0, 2);
 const RIGHT_ENGINE_CABLE_ATTACH = new Vector3(1.5, 0, 2);
@@ -31,14 +86,25 @@ const TUNING = {
 
 const CAMERA = {
   chaseDistance: 28,
+  chaseDistanceMaxMultiplier: 1.2, // Pull back 20% at max speed
   chaseHeight: 10,
   positionSmoothing: 6,
   returnDelay: 0.8,
+  // FOV settings
+  restFOV: 60,
+  maxSpeedFOV: 95,
+  fovSmoothing: 4,
+  // Camera shake settings
+  shakeAmplitude: 0.04, // Max shake offset (subtle)
+  shakeFrequency: 8, // Noise frequency
 };
 
 const VISUALS = {
   engineRollAngle: Math.PI / 6,
   engineRollSpeed: 8,
+  cockpitRestHeight: 0.4,
+  cockpitPullHeight: 0,
+  cockpitPullSpeed: 4,
 };
 
 interface PodracerControllerProps {
@@ -58,6 +124,7 @@ export default function PodracerController({
   const sphereRef = physicsRef ?? internalRef;
   const meshGroupRef = useRef<Group>(null);
   const engineGroupRef = useRef<Group>(null);
+  const cockpitRef = useRef<Group>(null);
   const orbitRef = useRef<OrbitControlsImpl>(null);
   const [, getKeys] = useKeyboardControls<Controls>();
 
@@ -67,6 +134,7 @@ export default function PodracerController({
   const orbitEndTime = useRef(0);
   const clockElapsedRef = useRef(0);
   const cameraInitialized = useRef(false);
+  const currentFOV = useRef(CAMERA.restFOV);
 
   const leftCableStart = useMemo(() => LEFT_COCKPIT_CABLE_ATTACH.clone(), []);
   const leftCableEnd = useMemo(() => LEFT_ENGINE_CABLE_ATTACH.clone(), []);
@@ -148,6 +216,19 @@ export default function PodracerController({
       engineGroupRef.current.rotation.z = currentRoll.current;
     }
 
+    if (cockpitRef.current) {
+      const targetHeight = MathUtils.lerp(
+        VISUALS.cockpitRestHeight,
+        VISUALS.cockpitPullHeight,
+        speedRatio
+      );
+      cockpitRef.current.position.y = MathUtils.lerp(
+        cockpitRef.current.position.y,
+        targetHeight,
+        VISUALS.cockpitPullSpeed * delta
+      );
+    }
+
     const cosRoll = Math.cos(currentRoll.current);
     const sinRoll = Math.sin(currentRoll.current);
     leftCableEnd.set(
@@ -170,15 +251,35 @@ export default function PodracerController({
       !isUserOrbiting.current && now - orbitEndTime.current > CAMERA.returnDelay;
 
     if (shouldChase) {
+      const distanceMultiplier = MathUtils.lerp(1, CAMERA.chaseDistanceMaxMultiplier, speedRatio);
+      const dynamicDistance = CAMERA.chaseDistance * distanceMultiplier;
+      
       v.behindDir.set(sinH, 0, cosH);
       v.targetCamPos.set(
-        mesh.position.x + v.behindDir.x * CAMERA.chaseDistance,
+        mesh.position.x + v.behindDir.x * dynamicDistance,
         HOVER_HEIGHT + CAMERA.chaseHeight,
-        mesh.position.z + v.behindDir.z * CAMERA.chaseDistance
+        mesh.position.z + v.behindDir.z * dynamicDistance
       );
       const posFactor = 1 - Math.exp(-CAMERA.positionSmoothing * delta);
       state.camera.position.lerp(v.targetCamPos, posFactor);
+      
+      const shakeIntensity = speedRatio * speedRatio * CAMERA.shakeAmplitude;
+      if (shakeIntensity > 0.001) {
+        const shakeX = simplex2D(now * CAMERA.shakeFrequency, 0) * shakeIntensity;
+        const shakeY = simplex2D(0, now * CAMERA.shakeFrequency) * shakeIntensity;
+        state.camera.position.x += shakeX;
+        state.camera.position.y += shakeY;
+      }
+      
       state.camera.lookAt(mesh.position);
+    }
+    
+    const targetFOV = MathUtils.lerp(CAMERA.restFOV, CAMERA.maxSpeedFOV, speedRatio);
+    const fovFactor = 1 - Math.exp(-CAMERA.fovSmoothing * delta);
+    currentFOV.current = MathUtils.lerp(currentFOV.current, targetFOV, fovFactor);
+    if (state.camera instanceof PerspectiveCamera) {
+      state.camera.fov = currentFOV.current;
+      state.camera.updateProjectionMatrix();
     }
 
     if (orbitRef.current) {
@@ -243,10 +344,12 @@ export default function PodracerController({
           </mesh>
         </group>
 
-        <mesh position={[0, 0, 4]} castShadow>
-          <boxGeometry args={[1, 0.5, 2]} />
-          <meshStandardMaterial color="blue" />
-        </mesh>
+        <group ref={cockpitRef} position={[0, VISUALS.cockpitRestHeight, 4]}>
+          <mesh castShadow>
+            <boxGeometry args={[1, 0.5, 2]} />
+            <meshStandardMaterial color="blue" />
+          </mesh>
+        </group>
 
         <Cable
           startPos={leftCableStart}
