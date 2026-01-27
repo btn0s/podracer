@@ -24,7 +24,8 @@ const MESH_SMOOTHING = 50;
 const TUNING = {
   acceleration: 800,
   maxSpeed: 400,
-  turnSpeed: 2.5,
+  turnSpeedMax: 3.0,
+  turnSpeedMin: 0.8,
   forwardDrag: 0.15,
   lateralDrag: 5,
   airControlMultiplier: 0.3,
@@ -114,15 +115,21 @@ export default function PodracerController({
     const forward = (keys.forward ? 1 : 0) - (keys.back ? 1 : 0);
     const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
 
-    heading.current -= turn * TUNING.turnSpeed * delta;
+    const velocity = sphere.linvel();
+    const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
+    const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
+
+    const turnSpeed = MathUtils.lerp(
+      TUNING.turnSpeedMax,
+      TUNING.turnSpeedMin,
+      speedRatio
+    );
+    heading.current -= turn * turnSpeed * delta;
 
     const sinH = Math.sin(heading.current);
     const cosH = Math.cos(heading.current);
     v.forwardDir.set(-sinH, 0, -cosH);
     v.rightDir.set(-cosH, 0, sinH);
-
-    const velocity = sphere.linvel();
-    const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
 
     if (forward !== 0) {
       const speedRatio = speed / TUNING.maxSpeed;
