@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as Tone from "tone";
-import { useBoostStore, BOOST_TUNING } from "../stores/boostStore";
+import { useEngineStore, ENGINE_TUNING } from "../stores/engineStore";
 
 const HEAT_AUDIO_TUNING = {
   warningBeepFreq: 800,
@@ -18,13 +18,14 @@ const HEAT_AUDIO_TUNING = {
 } as const;
 
 export function HeatAudio() {
-  const { heat, isBlownOut } = useBoostStore();
+  const { engines, isDying } = useEngineStore();
 
   const synthRef = useRef<Tone.Synth | null>(null);
   const noiseRef = useRef<Tone.NoiseSynth | null>(null);
   const isInitializedRef = useRef(false);
   const lastBeepTimeRef = useRef(0);
-  const prevBlownOutRef = useRef(false);
+  const prevDestroyedLeftRef = useRef(false);
+  const prevDestroyedRightRef = useRef(false);
 
   useEffect(() => {
     const synth = new Tone.Synth({
@@ -63,26 +64,32 @@ export function HeatAudio() {
   useFrame((state) => {
     if (!isInitializedRef.current) return;
 
-    if (isBlownOut && !prevBlownOutRef.current) {
+    const leftJustDestroyed = engines.left.isDestroyed && !prevDestroyedLeftRef.current;
+    const rightJustDestroyed = engines.right.isDestroyed && !prevDestroyedRightRef.current;
+    
+    if (leftJustDestroyed || rightJustDestroyed) {
       Tone.start();
       noiseRef.current?.triggerAttackRelease("8n");
     }
-    prevBlownOutRef.current = isBlownOut;
+    
+    prevDestroyedLeftRef.current = engines.left.isDestroyed;
+    prevDestroyedRightRef.current = engines.right.isDestroyed;
 
-    if (isBlownOut) return;
+    if (isDying) return;
 
     const now = state.clock.elapsedTime;
+    const lowestHealth = Math.min(engines.left.health, engines.right.health);
 
     let beepFreq = 0;
     let beepInterval = Infinity;
 
-    if (heat >= BOOST_TUNING.criticalHeatThreshold) {
+    if (lowestHealth <= ENGINE_TUNING.criticalHealthThreshold) {
       beepFreq = HEAT_AUDIO_TUNING.criticalBeepFreq;
       beepInterval = HEAT_AUDIO_TUNING.criticalBeepInterval;
-    } else if (heat >= BOOST_TUNING.dangerHeatThreshold) {
+    } else if (lowestHealth <= ENGINE_TUNING.dangerHealthThreshold) {
       beepFreq = HEAT_AUDIO_TUNING.dangerBeepFreq;
       beepInterval = HEAT_AUDIO_TUNING.dangerBeepInterval;
-    } else if (heat >= BOOST_TUNING.warningHeatThreshold) {
+    } else if (lowestHealth <= ENGINE_TUNING.warningHealthThreshold) {
       beepFreq = HEAT_AUDIO_TUNING.warningBeepFreq;
       beepInterval = HEAT_AUDIO_TUNING.warningBeepInterval;
     }

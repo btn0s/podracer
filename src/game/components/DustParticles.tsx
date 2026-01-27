@@ -4,7 +4,7 @@ import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
-import { useBoostStore } from "../stores/boostStore";
+import { useEngineStore } from "../stores/engineStore";
 
 const TUNING = {
   particleCount: 2000,
@@ -63,7 +63,7 @@ export function DustParticles({ podracerRef }: DustParticlesProps) {
   const lastEmitTime = useRef(0);
   const nextParticle = useRef(0);
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const isBoosting = useBoostStore((state) => state.isBoosting);
+  const isBoosting = useEngineStore((state) => state.isBoosting);
 
   const data = useMemo(() => {
     const count = TUNING.particleCount;

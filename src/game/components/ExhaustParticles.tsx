@@ -4,13 +4,13 @@ import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
-import { useBoostStore } from "../stores/boostStore";
+import { useEngineStore } from "../stores/engineStore";
 
 const TUNING = {
   particleCount: 400,
   lifetime: 1.0,
   emitRate: 0.004,
-  emitCount: 4,
+  emitCountPerEngine: 2,
 
   engineWidth: 1.5,
   engineHeight: 0,
@@ -43,7 +43,7 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
   const lastEmitTime = useRef(0);
   const nextParticle = useRef(0);
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, isBoosting, isBlownOut } = useBoostStore();
+  const { engines, isBoosting, isDying } = useEngineStore();
 
   const data = useMemo(() => {
     const count = TUNING.particleCount;
@@ -124,49 +124,58 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
     const rightX = -backZ;
     const rightZ = backX;
 
-    const heatRatio = heat / 100;
+    const avgHealth = (engines.left.health + engines.right.health) / 2;
+    const heatRatio = 1 - avgHealth / 100;
     const cosRoll = Math.cos(engineRoll);
     const sinRoll = Math.sin(engineRoll);
 
-    const shouldEmit = isBoosting && !isBlownOut && time - lastEmitTime.current > T.emitRate;
+    const shouldEmit = isBoosting && !isDying && time - lastEmitTime.current > T.emitRate;
 
     if (shouldEmit) {
-      for (let e = 0; e < T.emitCount; e++) {
-        const i = nextParticle.current;
-        nextParticle.current = (nextParticle.current + 1) % T.particleCount;
+      const engineSides: Array<{ side: -1 | 1; alive: boolean }> = [
+        { side: -1, alive: !engines.left.isDestroyed },
+        { side: 1, alive: !engines.right.isDestroyed },
+      ];
 
-        const side = e % 2 === 0 ? -1 : 1;
-        const jitterX = (Math.random() - 0.5) * T.spawnJitter;
-        const jitterY = (Math.random() - 0.5) * T.spawnJitter;
+      for (const engine of engineSides) {
+        if (!engine.alive) continue;
 
-        const localX = side * T.engineWidth;
-        const localY = T.engineHeight;
-        const rolledX = localX * cosRoll - localY * sinRoll;
-        const rolledY = localX * sinRoll + localY * cosRoll;
+        for (let e = 0; e < T.emitCountPerEngine; e++) {
+          const i = nextParticle.current;
+          nextParticle.current = (nextParticle.current + 1) % T.particleCount;
 
-        positions[i * 3] = podPos.x + backX * T.engineBack + rightX * rolledX + jitterX;
-        positions[i * 3 + 1] = podPos.y + rolledY + jitterY;
-        positions[i * 3 + 2] = podPos.z + backZ * T.engineBack + rightZ * rolledX;
+          const jitterX = (Math.random() - 0.5) * T.spawnJitter;
+          const jitterY = (Math.random() - 0.5) * T.spawnJitter;
 
-        const kickBack = T.kickBackward + speedRatio * T.kickBackwardSpeed;
-        const spreadX = (Math.random() - 0.5) * T.kickSpread;
-        const spreadZ = (Math.random() - 0.5) * T.kickSpread;
+          const localX = engine.side * T.engineWidth;
+          const localY = T.engineHeight;
+          const rolledX = localX * cosRoll - localY * sinRoll;
+          const rolledY = localX * sinRoll + localY * cosRoll;
 
-        velocities[i * 3] = backX * kickBack + spreadX;
-        velocities[i * 3 + 1] = T.kickUp + (Math.random() - 0.5) * 0.5;
-        velocities[i * 3 + 2] = backZ * kickBack + spreadZ;
+          positions[i * 3] = podPos.x + backX * T.engineBack + rightX * rolledX + jitterX;
+          positions[i * 3 + 1] = podPos.y + rolledY + jitterY;
+          positions[i * 3 + 2] = podPos.z + backZ * T.engineBack + rightZ * rolledX;
 
-        const life = T.lifetime * (0.7 + Math.random() * 0.3);
-        lifetimes[i] = life;
-        maxLifetimes[i] = life;
+          const kickBack = T.kickBackward + speedRatio * T.kickBackwardSpeed;
+          const spreadX = (Math.random() - 0.5) * T.kickSpread;
+          const spreadZ = (Math.random() - 0.5) * T.kickSpread;
 
-        sizes[i] = T.sizeBase + T.sizeSpeed * speedRatio;
+          velocities[i * 3] = backX * kickBack + spreadX;
+          velocities[i * 3 + 1] = T.kickUp + (Math.random() - 0.5) * 0.5;
+          velocities[i * 3 + 2] = backZ * kickBack + spreadZ;
 
-        const hue = Math.max(0, T.colorHueBase - heatRatio * T.colorHueHeatShift + Math.random() * 0.02);
-        const color = new THREE.Color().setHSL(hue, 1, T.colorLightness + heatRatio * T.colorLightnessHeat);
-        colors[i * 3] = color.r;
-        colors[i * 3 + 1] = color.g;
-        colors[i * 3 + 2] = color.b;
+          const life = T.lifetime * (0.7 + Math.random() * 0.3);
+          lifetimes[i] = life;
+          maxLifetimes[i] = life;
+
+          sizes[i] = T.sizeBase + T.sizeSpeed * speedRatio;
+
+          const hue = Math.max(0, T.colorHueBase - heatRatio * T.colorHueHeatShift + Math.random() * 0.02);
+          const color = new THREE.Color().setHSL(hue, 1, T.colorLightness + heatRatio * T.colorLightnessHeat);
+          colors[i * 3] = color.r;
+          colors[i * 3 + 1] = color.g;
+          colors[i * 3 + 2] = color.b;
+        }
       }
 
       lastEmitTime.current = time;

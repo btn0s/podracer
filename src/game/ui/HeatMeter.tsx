@@ -1,29 +1,35 @@
 "use client";
 
 import { useSpeedStore } from "../stores/speedStore";
-import { useBoostStore, BOOST_TUNING } from "../stores/boostStore";
+import { useEngineStore, ENGINE_TUNING } from "../stores/engineStore";
 
 export function HeatMeter() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, isBoosting, isBlownOut } = useBoostStore();
+  const { engines, isBoosting, isDying } = useEngineStore();
 
   const speed = Math.round(speedRatio * 600);
-  const heatPercent = heat / 100;
+  const lowestHealth = Math.min(engines.left.health, engines.right.health);
+  const avgHealth = (engines.left.health + engines.right.health) / 2;
+  const heatPercent = 1 - avgHealth / 100;
 
-  const getEngineColor = (engineHeat: number) => {
-    if (isBlownOut) return "#ef4444";
-    if (engineHeat >= BOOST_TUNING.criticalHeatThreshold) return "#ef4444";
-    if (engineHeat >= BOOST_TUNING.dangerHeatThreshold) return "#f97316";
-    if (engineHeat >= BOOST_TUNING.warningHeatThreshold) return "#eab308";
+  const getEngineColor = (health: number, isDestroyed: boolean) => {
+    if (isDestroyed) return "#1f2937";
+    if (health <= ENGINE_TUNING.criticalHealthThreshold) return "#ef4444";
+    if (health <= ENGINE_TUNING.dangerHealthThreshold) return "#f97316";
+    if (health <= ENGINE_TUNING.warningHealthThreshold) return "#eab308";
     return "#22c55e";
   };
 
-  const engineColor = getEngineColor(heat);
-  const engineHeight = isBlownOut ? 0 : Math.max(5, 100 - heat);
+  const leftColor = getEngineColor(engines.left.health, engines.left.isDestroyed);
+  const rightColor = getEngineColor(engines.right.health, engines.right.isDestroyed);
+  const leftHeight = engines.left.isDestroyed ? 0 : engines.left.health;
+  const rightHeight = engines.right.isDestroyed ? 0 : engines.right.health;
+
+  const isCritical = lowestHealth <= ENGINE_TUNING.criticalHealthThreshold && !isDying;
 
   return (
     <>
-      {isBlownOut && (
+      {isDying && (
         <div
           style={{
             position: "fixed",
@@ -45,28 +51,31 @@ export function HeatMeter() {
           zIndex: 1000,
         }}
       >
-        {[0, 1].map((i) => (
+        {[
+          { health: leftHeight, color: leftColor, destroyed: engines.left.isDestroyed },
+          { health: rightHeight, color: rightColor, destroyed: engines.right.isDestroyed },
+        ].map((engine, i) => (
           <div
             key={i}
             style={{
               width: 28,
               height: 90,
               background: "rgba(0, 40, 60, 0.8)",
-              border: "2px solid rgba(0, 180, 220, 0.6)",
+              border: `2px solid ${engine.destroyed ? "rgba(100, 100, 100, 0.4)" : "rgba(0, 180, 220, 0.6)"}`,
               borderRadius: 4,
               display: "flex",
               flexDirection: "column",
               justifyContent: "flex-end",
               overflow: "hidden",
-              boxShadow: "0 0 10px rgba(0, 180, 220, 0.3)",
+              boxShadow: engine.destroyed ? "none" : "0 0 10px rgba(0, 180, 220, 0.3)",
             }}
           >
             <div
               style={{
                 width: "100%",
-                height: `${engineHeight}%`,
-                background: engineColor,
-                boxShadow: `0 0 8px ${engineColor}`,
+                height: `${engine.health}%`,
+                background: engine.color,
+                boxShadow: engine.destroyed ? "none" : `0 0 8px ${engine.color}`,
                 transition: "height 0.1s ease-out, background 0.15s ease",
               }}
             />
@@ -159,7 +168,7 @@ export function HeatMeter() {
         </svg>
       </div>
 
-      {heat >= BOOST_TUNING.criticalHeatThreshold && !isBlownOut && (
+      {isCritical && (
         <style>{`
           @keyframes warningPulse {
             0%, 100% { opacity: 0; }
@@ -167,7 +176,7 @@ export function HeatMeter() {
           }
         `}</style>
       )}
-      {heat >= BOOST_TUNING.criticalHeatThreshold && !isBlownOut && (
+      {isCritical && (
         <div
           style={{
             position: "fixed",
