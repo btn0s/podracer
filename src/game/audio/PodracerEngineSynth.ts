@@ -12,10 +12,8 @@
  */
 
 export const ENGINE_SOUND_TUNING = {
-  // Master
   masterVolume: 0.25,
   
-  // Turbine whine (high-pitched sci-fi whine)
   turbine: {
     baseFreq: 180,
     maxFreq: 800,
@@ -23,24 +21,21 @@ export const ENGINE_SOUND_TUNING = {
     detuneRange: 15,
   },
   
-  // Engine rumble (low growl)
   rumble: {
     baseFreq: 45,
     maxFreq: 120,
     volume: 0.3,
-    harmonics: [1, 2, 3, 4], // Fundamental + overtones
+    harmonics: [1, 2, 3, 4],
     harmonicVolumes: [1, 0.5, 0.25, 0.15],
   },
   
-  // Mechanical chug (rhythmic pulse)
   chug: {
-    baseRate: 4, // pulses per second at idle
-    maxRate: 25, // pulses per second at max speed
-    depth: 0.3, // how much it modulates volume
+    baseRate: 4,
+    maxRate: 25,
+    depth: 0.3,
     volume: 0.2,
   },
   
-  // Boost afterburner
   boost: {
     noiseVolume: 0.35,
     subBassFreq: 35,
@@ -51,16 +46,14 @@ export const ENGINE_SOUND_TUNING = {
     releaseTime: 0.3,
   },
   
-  // Heat strain
   heat: {
     distortionAmount: 0.3,
     crackleRate: 8,
     crackleVolume: 0.15,
-    warbleDepth: 20, // Hz of pitch wobble
+    warbleDepth: 20,
     warbleRate: 6,
   },
   
-  // Drift/turn
   drift: {
     whooshVolume: 0.2,
     panAmount: 0.7,
@@ -68,7 +61,6 @@ export const ENGINE_SOUND_TUNING = {
     filterSweepMax: 2000,
   },
   
-  // Death spiral
   death: {
     sputterRate: 3,
     sputterRandomness: 0.5,
@@ -76,7 +68,15 @@ export const ENGINE_SOUND_TUNING = {
     cutoffChance: 0.3,
   },
   
-  // Smoothing
+  warning: {
+    beepFreq: 1200,
+    beepInterval: 0.2,
+    beepDuration: 0.08,
+    beepVolume: 0.15,
+    explosionVolume: 0.3,
+    explosionDuration: 0.4,
+  },
+  
   smoothing: {
     volume: 8,
     pitch: 12,
@@ -85,12 +85,14 @@ export const ENGINE_SOUND_TUNING = {
 } as const;
 
 export interface EngineState {
-  speedRatio: number;      // 0-1
+  speedRatio: number;
   isBoosting: boolean;
-  heatRatio: number;       // 0-1 (heat / maxHeat)
+  heatRatio: number;
   isOverheated: boolean;
-  turnAmount: number;      // -1 to 1
+  turnAmount: number;
   isDying: boolean;
+  overheatBoostTime: number;
+  overheatWarningTime: number;
 }
 
 interface OscillatorLayer {
@@ -121,6 +123,11 @@ export class PodracerEngineSynth {
   private driftNoise: NoiseLayer | null = null;
   private driftPanner: StereoPannerNode | null = null;
   
+  // Warning sounds
+  private warningBeepOsc: OscillatorNode | null = null;
+  private warningBeepGain: GainNode | null = null;
+  private explosionNoiseBuffer: AudioBuffer | null = null;
+  
   // State tracking for smoothing
   private smoothedSpeed = 0;
   private smoothedBoost = 0;
@@ -131,6 +138,10 @@ export class PodracerEngineSynth {
   // Death state
   private deathCutoffTimer = 0;
   private isCurrentlyCutoff = false;
+  
+  // Warning state
+  private lastBeepTime = 0;
+  private prevIsDying = false;
   
   constructor(context: AudioContext, destinationNode: AudioNode) {
     this.context = context;
@@ -264,6 +275,19 @@ export class PodracerEngineSynth {
       gain: driftNoiseGain,
     };
     
+    // === WARNING BEEP OSCILLATOR ===
+    this.warningBeepOsc = ctx.createOscillator();
+    this.warningBeepGain = ctx.createGain();
+    this.warningBeepOsc.type = "square";
+    this.warningBeepOsc.frequency.value = T.warning.beepFreq;
+    this.warningBeepGain.gain.value = 0;
+    this.warningBeepOsc.connect(this.warningBeepGain);
+    this.warningBeepGain.connect(this.masterGain);
+    this.warningBeepOsc.start();
+    
+    // === EXPLOSION NOISE BUFFER ===
+    this.explosionNoiseBuffer = this.createNoiseBuffer(T.warning.explosionDuration);
+    
     this.isInitialized = true;
   }
   
@@ -289,19 +313,32 @@ export class PodracerEngineSynth {
     const h = this.smoothedHeat;
     const turn = this.smoothedTurn;
     
-    // === DEATH SPIRAL HANDLING ===
+    // === DEATH HANDLING ===
+    const justStartedDying = state.isDying && !this.prevIsDying;
+    if (justStartedDying) {
+      this.playExplosion();
+    }
+    this.prevIsDying = state.isDying;
+    
     if (state.isDying) {
       this.updateDeathState(delta);
       if (this.isCurrentlyCutoff) {
         this.masterGain.gain.setValueAtTime(0, now);
         return;
       }
-      // Pitch drop during death
       const pitchDrop = 1 - (T.death.pitchDropRate * (1 - s));
       this.turbineOsc?.oscillator.frequency.setValueAtTime(
         T.turbine.baseFreq * pitchDrop,
         now
       );
+    }
+    
+    // === OVERHEAT WARNING BEEPS ===
+    if (state.isOverheated && state.overheatBoostTime >= state.overheatWarningTime) {
+      if (now - this.lastBeepTime >= T.warning.beepInterval) {
+        this.playWarningBeep();
+        this.lastBeepTime = now;
+      }
     }
     
     // === TURBINE WHINE ===
@@ -403,6 +440,44 @@ export class PodracerEngineSynth {
     }
     
     return buffer;
+  }
+  
+  private playWarningBeep(): void {
+    if (!this.warningBeepGain) return;
+    
+    const T = ENGINE_SOUND_TUNING;
+    const now = this.context.currentTime;
+    
+    this.warningBeepGain.gain.cancelScheduledValues(now);
+    this.warningBeepGain.gain.setValueAtTime(0, now);
+    this.warningBeepGain.gain.linearRampToValueAtTime(T.warning.beepVolume, now + 0.001);
+    this.warningBeepGain.gain.linearRampToValueAtTime(0, now + T.warning.beepDuration);
+  }
+  
+  private playExplosion(): void {
+    if (!this.explosionNoiseBuffer) return;
+    
+    const T = ENGINE_SOUND_TUNING;
+    const ctx = this.context;
+    const now = ctx.currentTime;
+    
+    const noiseSource = ctx.createBufferSource();
+    const noiseGain = ctx.createGain();
+    const noiseFilter = ctx.createBiquadFilter();
+    
+    noiseSource.buffer = this.explosionNoiseBuffer;
+    noiseFilter.type = "lowpass";
+    noiseFilter.frequency.value = 800;
+    noiseFilter.Q.value = 1;
+    
+    noiseGain.gain.setValueAtTime(T.warning.explosionVolume, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + T.warning.explosionDuration);
+    
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseGain);
+    noiseGain.connect(this.masterGain);
+    noiseSource.start(now);
+    noiseSource.stop(now + T.warning.explosionDuration);
   }
   
 

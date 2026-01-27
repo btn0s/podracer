@@ -3,7 +3,7 @@
 import { useRef, useMemo, useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { useSpeedStore } from "../stores/speedStore";
+import { useGameStore } from "../stores/gameStore";
 
 const LINE_COUNT = 25;
 const SPEED_THRESHOLD = 0.25;
@@ -35,7 +35,7 @@ interface LineState {
 
 export function SpeedLines() {
   const meshRef = useRef<THREE.Mesh>(null);
-  const speedRatio = useSpeedStore((state) => state.speedRatio);
+  const speedRatio = useGameStore((state) => state.speedRatio);
 
   const lines = useRef<LineState[]>(
     Array.from({ length: LINE_COUNT }, () => ({

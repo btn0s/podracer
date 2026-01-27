@@ -1,12 +1,11 @@
 "use client";
 
 import { useShallow } from "zustand/react/shallow";
-import { useSpeedStore } from "../stores/speedStore";
-import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
+import { useGameStore, HEAT_TUNING } from "../stores/gameStore";
 
 export function HeatMeter() {
-  const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, heatState, isBoosting, playerState } = useEngineStore(
+  const speedRatio = useGameStore((state) => state.speedRatio);
+  const { heat, heatState, isBoosting, playerState } = useGameStore(
     useShallow((state) => ({
       heat: state.heat,
       heatState: state.heatState,

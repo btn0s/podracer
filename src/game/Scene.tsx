@@ -11,7 +11,6 @@ import { InfiniteGround } from "./components/InfiniteGround";
 import { SpeedEffects } from "./components/SpeedEffects";
 import { SpeedLines } from "./components/SpeedLines";
 import { PodracerEngineAudio } from "./components/PodracerEngineAudio";
-import { HeatAudio } from "./components/HeatAudio";
 import { DesertTerrain } from "./components/DesertTerrain";
 import { HeatMeter } from "./ui/HeatMeter";
 
@@ -52,7 +51,6 @@ function GameWorld() {
       <SpeedEffects />
       <SpeedLines />
       <PodracerEngineAudio />
-      <HeatAudio />
       <Stats />
     </>
   );

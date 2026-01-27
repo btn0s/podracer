@@ -7,109 +7,37 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useKeyboardControls } from "@react-three/drei";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { Group, Object3D } from "three";
-import { Vector3, MathUtils, PerspectiveCamera } from "three";
+import { Vector3 } from "three";
 import { Cable } from "./components/Cable";
 import { ExhaustParticles } from "./components/ExhaustParticles";
 import { DustParticles } from "./components/DustParticles";
 import { Controls } from "./Scene";
-import { useSpeedStore } from "./stores/speedStore";
-import { useEngineStore, DEATH_TUNING, BOOST_TUNING, HEAT_TUNING, COLLISION_TUNING } from "./stores/engineStore";
-
-function simplex2D(x: number, y: number): number {
-  const F2 = 0.5 * (Math.sqrt(3) - 1);
-  const G2 = (3 - Math.sqrt(3)) / 6;
-  
-  const s = (x + y) * F2;
-  const i = Math.floor(x + s);
-  const j = Math.floor(y + s);
-  
-  const t = (i + j) * G2;
-  const X0 = i - t;
-  const Y0 = j - t;
-  const x0 = x - X0;
-  const y0 = y - Y0;
-  
-  const i1 = x0 > y0 ? 1 : 0;
-  const j1 = x0 > y0 ? 0 : 1;
-  
-  const x1 = x0 - i1 + G2;
-  const y1 = y0 - j1 + G2;
-  const x2 = x0 - 1 + 2 * G2;
-  const y2 = y0 - 1 + 2 * G2;
-  
-  const hash = (n: number) => {
-    const h = Math.sin(n * 127.1 + n * 311.7) * 43758.5453;
-    return h - Math.floor(h);
-  };
-  
-  const grad = (h: number, gx: number, gy: number) => {
-    const angle = h * Math.PI * 2;
-    return Math.cos(angle) * gx + Math.sin(angle) * gy;
-  };
-  
-  let n0 = 0, n1 = 0, n2 = 0;
-  
-  let t0 = 0.5 - x0 * x0 - y0 * y0;
-  if (t0 >= 0) {
-    t0 *= t0;
-    n0 = t0 * t0 * grad(hash(i + j * 57), x0, y0);
-  }
-  
-  let t1 = 0.5 - x1 * x1 - y1 * y1;
-  if (t1 >= 0) {
-    t1 *= t1;
-    n1 = t1 * t1 * grad(hash((i + i1) + (j + j1) * 57), x1, y1);
-  }
-  
-  let t2 = 0.5 - x2 * x2 - y2 * y2;
-  if (t2 >= 0) {
-    t2 *= t2;
-    n2 = t2 * t2 * grad(hash((i + 1) + (j + 1) * 57), x2, y2);
-  }
-  
-  return 70 * (n0 + n1 + n2);
-}
-
-const LEFT_ENGINE_CABLE_ATTACH = new Vector3(-1.5, 0, 2);
-const RIGHT_ENGINE_CABLE_ATTACH = new Vector3(1.5, 0, 2);
-const LEFT_COCKPIT_CABLE_ATTACH = new Vector3(-0.5, 0, 3.3);
-const RIGHT_COCKPIT_CABLE_ATTACH = new Vector3(0.5, 0, 3.3);
-
-const HOVER_HEIGHT = 1.0;
-const MESH_SMOOTHING = 50;
-
-const TUNING = {
-  acceleration: 250,
-  braking: 120,
-  maxSpeed: 250,
-  drag: 0.3,
-  turnRateMax: 3.0,
-  turnRateMin: 0.4,
-  driftFactor: 0.25,
-};
-
-const CAMERA = {
-  armLength: 12,
-  armLengthMax: 18,
-  armHeight: 5,
-  lookAheadDistance: 8,
-  restFOV: 55,
-  maxSpeedFOV: 105,
-  fovSmoothing: 6,
-  shakeAmplitudeXY: 0.25,
-  shakeAmplitudeZ: 0.15,
-  shakeFrequencyLow: 6,
-  shakeFrequencyMid: 15,
-  shakeFrequencyHigh: 35,
-};
-
-const VISUALS = {
-  engineRollAngle: Math.PI / 6,
-  engineRollSpeed: 8,
-  cockpitRestHeight: 0.4,
-  cockpitPullHeight: 0,
-  cockpitPullSpeed: 4,
-};
+import { useGameStore, COLLISION_TUNING } from "./stores/gameStore";
+import {
+  updatePhysics,
+  applyPhysicsToRigidBody,
+  resetRigidBody,
+  PHYSICS_TUNING,
+} from "./systems/physics";
+import {
+  updateCameraArm,
+  applyCameraShake,
+  updateCameraPosition,
+  updateCameraLookAt,
+  updateCameraFOV,
+  createCameraState,
+  CAMERA_TUNING,
+} from "./systems/camera";
+import {
+  updateMeshPosition,
+  updateEngineRoll,
+  updateCockpitHeight,
+  updateCableEndPoints,
+  createVisualsState,
+  CABLE_ATTACH_POINTS,
+  VISUALS_TUNING,
+} from "./systems/visuals";
+import { createCachedNoise } from "./systems/noise";
 
 interface PodracerControllerProps {
   sphereRadius?: number;
@@ -131,36 +59,28 @@ export default function PodracerController({
   const cockpitRef = useRef<Group>(null);
   const cameraArmRef = useRef<Object3D>(null);
   const [, getKeys] = useKeyboardControls<Controls>();
-  const setSpeedRatio = useSpeedStore((state) => state.setSpeedRatio);
   const { camera } = useThree();
 
   const {
     playerState,
+    setSpeedRatio,
     addHeat,
     coolHeat,
     tickStateTimer,
     tickOverheatTimer,
     setIsBoosting,
-    die,
     respawn,
-    reset: resetEngine,
-  } = useEngineStore();
+  } = useGameStore();
 
-   const moveAngle = useRef(0);
-   const currentRoll = useRef(0);
-   const cameraInitialized = useRef(false);
-   const currentFOV = useRef(CAMERA.restFOV);
-   const cachedNoiseRef = useRef({
-     lowX: 0, lowY: 0, lowZ: 0,
-     midX: 0, midY: 0,
-     highX: 0, highY: 0,
-     frameCount: 0,
-   });
+  const moveAngleRef = useRef(0);
+  const visualsState = useRef(createVisualsState());
+  const cameraState = useRef(createCameraState());
+  const cachedNoiseRef = useRef(createCachedNoise());
 
   const handleCollision = useCallback((payload: CollisionEnterPayload) => {
     if (!sphereRef.current || !meshGroupRef.current) return;
     
-    const { playerState, die } = useEngineStore.getState();
+    const { playerState, die } = useGameStore.getState();
     if (playerState !== "alive") return;
     
     const vel = sphereRef.current.linvel();
@@ -171,10 +91,10 @@ export default function PodracerController({
     }
   }, []);
 
-  const leftCableStart = useMemo(() => LEFT_COCKPIT_CABLE_ATTACH.clone(), []);
-  const leftCableEnd = useMemo(() => LEFT_ENGINE_CABLE_ATTACH.clone(), []);
-  const rightCableStart = useMemo(() => RIGHT_COCKPIT_CABLE_ATTACH.clone(), []);
-  const rightCableEnd = useMemo(() => RIGHT_ENGINE_CABLE_ATTACH.clone(), []);
+  const leftCableStart = useMemo(() => CABLE_ATTACH_POINTS.leftCockpit.clone(), []);
+  const leftCableEnd = useMemo(() => CABLE_ATTACH_POINTS.leftEngine.clone(), []);
+  const rightCableStart = useMemo(() => CABLE_ATTACH_POINTS.rightCockpit.clone(), []);
+  const rightCableEnd = useMemo(() => CABLE_ATTACH_POINTS.rightEngine.clone(), []);
 
   const scratchVectors = useMemo(
     () => ({
@@ -196,181 +116,68 @@ export default function PodracerController({
     tickStateTimer(delta);
     
     if (playerState === "respawning") {
-      sphere.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
-      sphere.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      sphere.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      sphere.resetForces(true);
-      sphere.resetTorques(true);
-      moveAngle.current = 0;
+      resetRigidBody(sphere, position);
+      moveAngleRef.current = 0;
       mesh.rotation.y = 0;
-      currentRoll.current = 0;
+      visualsState.current.currentRoll = 0;
       respawn();
       return;
     }
     
     const isDying = playerState === "dying";
-
     const pos = sphere.translation();
-    v.targetPos.set(pos.x, HOVER_HEIGHT, pos.z);
     
-    if (!cameraInitialized.current) {
-      mesh.position.copy(v.targetPos);
-      cameraInitialized.current = true;
-    } else {
-      const meshFactor = 1 - Math.exp(-MESH_SMOOTHING * delta);
-      mesh.position.lerp(v.targetPos, meshFactor);
-    }
+    cameraState.current.initialized = updateMeshPosition(
+      mesh,
+      pos.x,
+      pos.z,
+      delta,
+      cameraState.current.initialized
+    );
 
     const keys = getKeys();
     const forward = (keys.forward ? 1 : 0) - (keys.back ? 1 : 0);
-    let turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     const wantsBoost = keys.boost && !isDying;
 
-    const vel = sphere.linvel();
-    let speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
-    
-    let effectiveMaxSpeed = TUNING.maxSpeed;
-    let effectiveDrag = TUNING.drag;
-    
-    if (isDying) {
-      effectiveMaxSpeed = TUNING.maxSpeed * 0.3;
-      effectiveDrag = TUNING.drag * DEATH_TUNING.deathDragMultiplier;
-      const now = state.clock.elapsedTime;
-      const noise = simplex2D(now * DEATH_TUNING.deathSteerNoiseFreq, 0);
-      turn += noise * DEATH_TUNING.deathSteerNoise;
-    } else if (wantsBoost) {
-      effectiveMaxSpeed = TUNING.maxSpeed * BOOST_TUNING.speedMultiplier;
-    }
-    
-    const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
-    setSpeedRatio(speedRatio);
+    const physicsResult = updatePhysics(
+      sphere,
+      { forward, turn, wantsBoost },
+      moveAngleRef.current,
+      isDying,
+      state.clock.elapsedTime,
+      delta
+    );
 
-    if (speed > 0.5) {
-      moveAngle.current = Math.atan2(-vel.x, -vel.z);
+    moveAngleRef.current = physicsResult.newMoveAngle;
+    setSpeedRatio(physicsResult.speedRatio);
+    setIsBoosting(physicsResult.isBoosting);
+
+    if (physicsResult.heatDelta > 0) {
+      addHeat(physicsResult.heatDelta);
+    } else if (physicsResult.heatDelta < 0) {
+      coolHeat(-physicsResult.heatDelta);
     }
 
-    const turnRate = MathUtils.lerp(TUNING.turnRateMax, TUNING.turnRateMin, speedRatio);
-    moveAngle.current -= turn * turnRate * delta;
+    tickOverheatTimer(delta, physicsResult.isBoosting);
 
-    const isBoosting = wantsBoost && forward > 0 && speed > 10;
-    setIsBoosting(isBoosting);
+    applyPhysicsToRigidBody(sphere, physicsResult.newVelX, physicsResult.newVelZ);
 
-    if (forward > 0 && !isDying) {
-      const boostAccel = isBoosting ? TUNING.acceleration * BOOST_TUNING.boostAccelMultiplier : 0;
-      const normalAccel = TUNING.acceleration * (1 - speedRatio);
-      speed += (normalAccel + boostAccel) * delta;
-    } else if (forward < 0) {
-      speed -= TUNING.braking * delta;
-    }
-
-    speed *= 1 - effectiveDrag * delta;
-    speed = Math.max(0, Math.min(speed, effectiveMaxSpeed));
-
-    if (isBoosting) {
-      addHeat(HEAT_TUNING.heatBuildRate * delta);
-    } else if (!isDying) {
-      const isDrifting = Math.abs(turn) > 0.1 && speed > HEAT_TUNING.driftSpeedThreshold;
-      if (isDrifting) {
-        coolHeat(HEAT_TUNING.driftCoolingRate * delta);
-      } else {
-        coolHeat(HEAT_TUNING.heatDecayRate * delta);
-      }
-    }
-
-    tickOverheatTimer(delta, isBoosting);
-
-    const newVelX = -Math.sin(moveAngle.current) * speed;
-    const newVelZ = -Math.cos(moveAngle.current) * speed;
-    sphere.setLinvel({ x: newVelX, y: vel.y, z: newVelZ }, true);
-
-    let angleDiff = moveAngle.current - mesh.rotation.y;
+    let angleDiff = moveAngleRef.current - mesh.rotation.y;
     while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-    mesh.rotation.y += angleDiff * TUNING.driftFactor;
+    mesh.rotation.y += angleDiff * PHYSICS_TUNING.driftFactor;
 
-    const targetRoll = -turn * VISUALS.engineRollAngle;
-    currentRoll.current = MathUtils.lerp(
-      currentRoll.current,
-      targetRoll,
-      VISUALS.engineRollSpeed * delta
-    );
-    if (engineGroupRef.current) {
-      engineGroupRef.current.rotation.z = currentRoll.current;
-    }
+    updateEngineRoll(engineGroupRef.current, visualsState.current, turn, delta);
+    updateCockpitHeight(cockpitRef.current, physicsResult.speedRatio, delta);
+    updateCableEndPoints(leftCableEnd, rightCableEnd, visualsState.current.currentRoll);
 
-    if (cockpitRef.current) {
-      const targetHeight = MathUtils.lerp(
-        VISUALS.cockpitRestHeight,
-        VISUALS.cockpitPullHeight,
-        speedRatio
-      );
-      cockpitRef.current.position.y = MathUtils.lerp(
-        cockpitRef.current.position.y,
-        targetHeight,
-        VISUALS.cockpitPullSpeed * delta
-      );
-    }
-
-    const cosRoll = Math.cos(currentRoll.current);
-    const sinRoll = Math.sin(currentRoll.current);
-    leftCableEnd.set(
-      LEFT_ENGINE_CABLE_ATTACH.x * cosRoll -
-        LEFT_ENGINE_CABLE_ATTACH.y * sinRoll,
-      LEFT_ENGINE_CABLE_ATTACH.x * sinRoll +
-        LEFT_ENGINE_CABLE_ATTACH.y * cosRoll,
-      LEFT_ENGINE_CABLE_ATTACH.z
-    );
-    rightCableEnd.set(
-      RIGHT_ENGINE_CABLE_ATTACH.x * cosRoll -
-        RIGHT_ENGINE_CABLE_ATTACH.y * sinRoll,
-      RIGHT_ENGINE_CABLE_ATTACH.x * sinRoll +
-        RIGHT_ENGINE_CABLE_ATTACH.y * cosRoll,
-      RIGHT_ENGINE_CABLE_ATTACH.z
-    );
-
-    const dynamicArmLength = MathUtils.lerp(CAMERA.armLength, CAMERA.armLengthMax, speedRatio);
-    cameraArm.position.set(0, CAMERA.armHeight, dynamicArmLength);
-    cameraArm.getWorldPosition(v.worldCamPos);
-    
-     const now = state.clock.elapsedTime;
-     const shakeIntensity = speedRatio * speedRatio;
-     
-     // Camera shake with frame-skip caching (recompute every 3 frames)
-     const cached = cachedNoiseRef.current;
-     cached.frameCount++;
-     if (cached.frameCount >= 3) {
-       cached.frameCount = 0;
-       cached.lowX = simplex2D(now * CAMERA.shakeFrequencyLow, 0);
-       cached.lowY = simplex2D(0, now * CAMERA.shakeFrequencyLow);
-       cached.midX = simplex2D(now * CAMERA.shakeFrequencyMid, 100);
-       cached.midY = simplex2D(100, now * CAMERA.shakeFrequencyMid);
-       cached.highX = simplex2D(now * CAMERA.shakeFrequencyHigh, 200);
-       cached.highY = simplex2D(200, now * CAMERA.shakeFrequencyHigh);
-       cached.lowZ = simplex2D(now * CAMERA.shakeFrequencyLow, 300);
-     }
-     
-     if (shakeIntensity > 0.001) {
-       v.worldCamPos.x += (cached.lowX * 0.5 + cached.midX * 0.3 + cached.highX * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
-       v.worldCamPos.y += (cached.lowY * 0.5 + cached.midY * 0.3 + cached.highY * 0.2) * shakeIntensity * CAMERA.shakeAmplitudeXY;
-       v.worldCamPos.z += cached.lowZ * shakeIntensity * CAMERA.shakeAmplitudeZ;
-     }
-    
+    updateCameraArm(cameraArm, physicsResult.speedRatio);
+    updateCameraPosition(camera, cameraArm, v.worldCamPos);
+    applyCameraShake(v.worldCamPos, cachedNoiseRef.current, state.clock.elapsedTime, physicsResult.speedRatio);
     camera.position.copy(v.worldCamPos);
-    
-    v.lookAtTarget.set(
-      mesh.position.x - Math.sin(mesh.rotation.y) * CAMERA.lookAheadDistance,
-      mesh.position.y,
-      mesh.position.z - Math.cos(mesh.rotation.y) * CAMERA.lookAheadDistance
-    );
-    camera.lookAt(v.lookAtTarget);
-    
-    const targetFOV = MathUtils.lerp(CAMERA.restFOV, CAMERA.maxSpeedFOV, speedRatio);
-    const fovFactor = 1 - Math.exp(-CAMERA.fovSmoothing * delta);
-    currentFOV.current = MathUtils.lerp(currentFOV.current, targetFOV, fovFactor);
-    if (camera instanceof PerspectiveCamera && Math.abs(camera.fov - currentFOV.current) > 0.1) {
-      camera.fov = currentFOV.current;
-      camera.updateProjectionMatrix();
-    }
+    updateCameraLookAt(camera, mesh.position, mesh.rotation.y, v.lookAtTarget);
+    updateCameraFOV(camera, cameraState.current, physicsResult.speedRatio, delta);
   });
 
   return (
@@ -413,7 +220,7 @@ export default function PodracerController({
           </mesh>
         </group>
 
-        <group ref={cockpitRef} position={[0, VISUALS.cockpitRestHeight, 4]}>
+        <group ref={cockpitRef} position={[0, VISUALS_TUNING.cockpitRestHeight, 4]}>
           <mesh castShadow>
             <boxGeometry args={[1, 0.5, 2]} />
             <meshStandardMaterial color="blue" />

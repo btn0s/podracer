@@ -4,8 +4,7 @@ import { useRef, useMemo, useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useShallow } from "zustand/react/shallow";
 import * as THREE from "three";
-import { useSpeedStore } from "../stores/speedStore";
-import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
+import { useGameStore, HEAT_TUNING } from "../stores/gameStore";
 
 const TUNING = {
   particleCount: 400,
@@ -43,8 +42,8 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
   const pointsRef = useRef<THREE.Points>(null);
   const lastEmitTime = useRef(0);
   const nextParticle = useRef(0);
-  const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, isBoosting, playerState } = useEngineStore(
+  const speedRatio = useGameStore((state) => state.speedRatio);
+  const { heat, isBoosting, playerState } = useGameStore(
     useShallow((state) => ({
       heat: state.heat,
       isBoosting: state.isBoosting,

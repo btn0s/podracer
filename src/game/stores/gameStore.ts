@@ -31,39 +31,50 @@ export const BOOST_TUNING = {
 export type PlayerState = "alive" | "dying" | "respawning" | "immune";
 export type HeatState = "normal" | "overheated";
 
-interface EngineState {
+interface GameState {
   playerState: PlayerState;
   stateTimer: number;
   heat: number;
   heatState: HeatState;
   overheatBoostTime: number;
+  speedRatio: number;
   isBoosting: boolean;
 }
 
-interface EngineActions {
+interface GameActions {
+  setSpeedRatio: (ratio: number) => void;
+  setIsBoosting: (v: boolean) => void;
   die: () => void;
   respawn: () => void;
   addHeat: (amount: number) => void;
   coolHeat: (amount: number) => void;
   tickStateTimer: (delta: number) => void;
   tickOverheatTimer: (delta: number, isBoosting: boolean) => void;
-  setIsBoosting: (v: boolean) => void;
   reset: () => void;
 }
 
-export type EngineStore = EngineState & EngineActions;
+export type GameStore = GameState & GameActions;
 
-const INITIAL_STATE: EngineState = {
+const INITIAL_STATE: GameState = {
   playerState: "alive",
   stateTimer: 0,
   heat: 0,
   heatState: "normal",
   overheatBoostTime: 0,
+  speedRatio: 0,
   isBoosting: false,
 };
 
-export const useEngineStore = create<EngineStore>((set, get) => ({
+export const useGameStore = create<GameStore>((set, get) => ({
   ...INITIAL_STATE,
+
+  setSpeedRatio: (ratio) => {
+    if (Math.abs(get().speedRatio - ratio) > 0.001) {
+      set({ speedRatio: ratio });
+    }
+  },
+
+  setIsBoosting: (v) => set({ isBoosting: v }),
 
   die: () => {
     const { playerState } = get();
@@ -153,7 +164,8 @@ export const useEngineStore = create<EngineStore>((set, get) => ({
     }
   },
 
-  setIsBoosting: (v) => set({ isBoosting: v }),
-
   reset: () => set(INITIAL_STATE),
 }));
+
+export const useEngineStore = useGameStore;
+export const useSpeedStore = useGameStore;

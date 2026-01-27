@@ -4,20 +4,20 @@ import { useEffect, useRef, useCallback } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useKeyboardControls } from "@react-three/drei";
 import { useShallow } from "zustand/react/shallow";
-import { useSpeedStore } from "../stores/speedStore";
-import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
+import { useGameStore, HEAT_TUNING } from "../stores/gameStore";
 import { audioManager } from "../audio/useAudio";
 import { PodracerEngineSynth, EngineState } from "../audio/PodracerEngineSynth";
 import { Controls } from "../Scene";
 
 export function PodracerEngineAudio() {
-  const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, heatState, isBoosting, playerState } = useEngineStore(
+  const speedRatio = useGameStore((state) => state.speedRatio);
+  const { heat, heatState, isBoosting, playerState, overheatBoostTime } = useGameStore(
     useShallow((state) => ({
       heat: state.heat,
       heatState: state.heatState,
       isBoosting: state.isBoosting,
       playerState: state.playerState,
+      overheatBoostTime: state.overheatBoostTime,
     }))
   );
   const isDying = playerState === "dying";
@@ -42,6 +42,8 @@ export function PodracerEngineAudio() {
   }, []);
 
   useEffect(() => {
+    audioManager.init();
+    
     const checkAndInit = () => {
       if (audioManager.isReady() && !isInitializedRef.current) {
         initAudio();
@@ -83,6 +85,8 @@ export function PodracerEngineAudio() {
       isOverheated: heatState === "overheated",
       turnAmount: smoothedTurnRef.current,
       isDying,
+      overheatBoostTime,
+      overheatWarningTime: HEAT_TUNING.overheatWarningTime,
     };
 
     synth.update(engineState, delta);
