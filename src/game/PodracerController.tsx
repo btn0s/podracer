@@ -130,15 +130,13 @@ export default function PodracerController({
     const newVelZ = -Math.cos(moveAngle.current) * speed;
     sphere.setLinvel({ x: newVelX, y: vel.y, z: newVelZ }, true);
 
-    const visualAngle = MathUtils.lerp(
-      mesh.rotation.y,
-      moveAngle.current,
-      TUNING.driftFactor
-    );
-    mesh.rotation.y = visualAngle;
+    let angleDiff = moveAngle.current - mesh.rotation.y;
+    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+    mesh.rotation.y += angleDiff * TUNING.driftFactor;
     
-    const sinH = Math.sin(visualAngle);
-    const cosH = Math.cos(visualAngle);
+    const sinH = Math.sin(mesh.rotation.y);
+    const cosH = Math.cos(mesh.rotation.y);
 
     const targetRoll = -turn * VISUALS.engineRollAngle;
     currentRoll.current = MathUtils.lerp(
