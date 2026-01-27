@@ -6,7 +6,9 @@ export const HEAT_TUNING = {
   heatDecayRate: 25,
   driftCoolingRate: 50,
   driftSpeedThreshold: 10,
-  overheatDeathTime: 2.0,
+  // Tuneable: How long you can boost while overheated before entering death spiral
+  overheatWarningTime: 0.5, // Warning beeps start after this many seconds
+  overheatDeathTime: 2.0,   // Death triggers after this many seconds of boosting while overheated
 } as const;
 
 export const DEATH_TUNING = {
@@ -86,11 +88,21 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     });
   },
 
-  updateOverheat: (delta, stillBoosting) => {
+  updateOverheat: (delta, isBoosting) => {
     const { heatState, overheatBoostTime, isDying } = get();
-    if (isDying || heatState !== "overheated") return;
+    
+    // Guard: Do nothing if already dying or not in overheat state
+    if (isDying) return;
+    if (heatState !== "overheated") {
+      // Not overheated - reset timer and exit
+      if (overheatBoostTime > 0) {
+        set({ overheatBoostTime: 0 });
+      }
+      return;
+    }
 
-    if (stillBoosting) {
+    // In overheat state - only accumulate death timer if ACTIVELY BOOSTING
+    if (isBoosting) {
       const newTime = overheatBoostTime + delta;
       if (newTime >= HEAT_TUNING.overheatDeathTime) {
         get().triggerDeath();
@@ -98,7 +110,10 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
         set({ overheatBoostTime: newTime });
       }
     } else {
-      set({ overheatBoostTime: 0 });
+      // Not boosting while overheated - reset the death timer
+      if (overheatBoostTime > 0) {
+        set({ overheatBoostTime: 0 });
+      }
     }
   },
 

@@ -6,15 +6,11 @@ import * as Tone from "tone";
 import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
 const HEAT_AUDIO_TUNING = {
-  // Only beep when in overheat state
   overheatBeepFreq: 1200,
   overheatBeepInterval: 0.2,
   beepDuration: 0.08,
   beepVolume: -12,
   explosionVolume: -6,
-  // Tweakable: only start beeping after this many seconds in overheat while boosting
-  overheatBeepDelayMin: 0.3, // Start beeping after 0.3s of overheat boosting
-  overheatBeepDelayMax: 0.8, // Full intensity beeping by this time
 } as const;
 
 export function HeatAudio() {
@@ -77,7 +73,7 @@ export function HeatAudio() {
     const now = state.clock.elapsedTime;
     const isOverheated = heatState === "overheated";
 
-    if (!isOverheated || overheatBoostTime < HEAT_AUDIO_TUNING.overheatBeepDelayMin) {
+    if (!isOverheated || overheatBoostTime < HEAT_TUNING.overheatWarningTime) {
       return;
     }
 
