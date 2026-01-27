@@ -3,14 +3,14 @@
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import type { RapierRigidBody } from "@react-three/rapier";
-import { KeyboardControls, Sky } from "@react-three/drei";
+import { KeyboardControls, Sky, Stats } from "@react-three/drei";
 import { Suspense, useRef } from "react";
 import PodracerController from "./PodracerController";
 import { PlayerFollowLight } from "./components/PlayerFollowLight";
 import { InfiniteGround } from "./components/InfiniteGround";
 import { SpeedEffects } from "./components/SpeedEffects";
 import { SpeedLines } from "./components/SpeedLines";
-import { EngineAudio } from "./components/EngineAudio";
+import { PodracerEngineAudio } from "./components/PodracerEngineAudio";
 import { HeatAudio } from "./components/HeatAudio";
 import { DesertTerrain } from "./components/DesertTerrain";
 import { HeatMeter } from "./ui/HeatMeter";
@@ -51,8 +51,9 @@ function GameWorld() {
       </Suspense>
       <SpeedEffects />
       <SpeedLines />
-      <EngineAudio />
+      <PodracerEngineAudio />
       <HeatAudio />
+      <Stats />
     </>
   );
 }

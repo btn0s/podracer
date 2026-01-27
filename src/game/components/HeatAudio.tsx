@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useShallow } from "zustand/react/shallow";
 import * as Tone from "tone";
 import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
@@ -14,7 +15,14 @@ const HEAT_AUDIO_TUNING = {
 } as const;
 
 export function HeatAudio() {
-  const { heat, heatState, isDying, overheatBoostTime } = useEngineStore();
+  const { heat, heatState, isDying, overheatBoostTime } = useEngineStore(
+    useShallow((state) => ({
+      heat: state.heat,
+      heatState: state.heatState,
+      isDying: state.isDying,
+      overheatBoostTime: state.overheatBoostTime,
+    }))
+  );
 
   const synthRef = useRef<Tone.Synth | null>(null);
   const noiseRef = useRef<Tone.NoiseSynth | null>(null);

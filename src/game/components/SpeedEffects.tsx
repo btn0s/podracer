@@ -9,6 +9,7 @@ import {
 import { BlendFunction, Effect } from "postprocessing";
 import { Uniform, Vector2 } from "three";
 import { useFrame } from "@react-three/fiber";
+import { useShallow } from "zustand/react/shallow";
 import { useSpeedStore } from "../stores/speedStore";
 import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
@@ -82,7 +83,13 @@ RadialBlur.displayName = "RadialBlur";
 
 export function SpeedEffects() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { heat, isBoosting, isDying } = useEngineStore();
+  const { heat, isBoosting, isDying } = useEngineStore(
+    useShallow((state) => ({
+      heat: state.heat,
+      isBoosting: state.isBoosting,
+      isDying: state.isDying,
+    }))
+  );
   const smoothedSpeedRef = useRef(0);
   const smoothedBoostRef = useRef(0);
   const chromaticOffsetRef = useRef(new Vector2(0, 0));
