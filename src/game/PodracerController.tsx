@@ -88,7 +88,6 @@ const TUNING = {
 
 const CAMERA = {
   chaseDistance: 28,
-  chaseDistanceMaxMultiplier: 1.08, // Pull back 8% at max speed
   chaseHeight: 10,
   positionSmoothing: 6,
   returnDelay: 0.8,
@@ -255,14 +254,11 @@ export default function PodracerController({
       !isUserOrbiting.current && now - orbitEndTime.current > CAMERA.returnDelay;
 
     if (shouldChase) {
-      const distanceMultiplier = MathUtils.lerp(1, CAMERA.chaseDistanceMaxMultiplier, speedRatio);
-      const dynamicDistance = CAMERA.chaseDistance * distanceMultiplier;
-      
       v.behindDir.set(sinH, 0, cosH);
       v.targetCamPos.set(
-        mesh.position.x + v.behindDir.x * dynamicDistance,
+        mesh.position.x + v.behindDir.x * CAMERA.chaseDistance,
         HOVER_HEIGHT + CAMERA.chaseHeight,
-        mesh.position.z + v.behindDir.z * dynamicDistance
+        mesh.position.z + v.behindDir.z * CAMERA.chaseDistance
       );
       const posFactor = 1 - Math.exp(-CAMERA.positionSmoothing * delta);
       state.camera.position.lerp(v.targetCamPos, posFactor);
