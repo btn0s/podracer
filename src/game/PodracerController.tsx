@@ -115,35 +115,35 @@ export default function PodracerController({
     const forward = (keys.forward ? 1 : 0) - (keys.back ? 1 : 0);
     const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
 
-    const velocity = sphere.linvel();
-    const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
-    const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
-
-    const turnFalloff = speedRatio * speedRatio;
-    const turnSpeed = MathUtils.lerp(
-      TUNING.turnSpeedMax,
-      TUNING.turnSpeedMin,
-      turnFalloff
-    );
-    heading.current -= turn * turnSpeed * delta;
-
     const sinH = Math.sin(heading.current);
     const cosH = Math.cos(heading.current);
     v.forwardDir.set(-sinH, 0, -cosH);
     v.rightDir.set(-cosH, 0, sinH);
 
+    const velocity = sphere.linvel();
+    const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
+    v.velVec.set(velocity.x, 0, velocity.z);
+    const forwardSpeed = v.velVec.dot(v.forwardDir);
+    const lateralSpeed = v.velVec.dot(v.rightDir);
+
+    const forwardSpeedAbs = Math.abs(forwardSpeed);
+    const turnSpeedRatio = Math.min(forwardSpeedAbs / TUNING.maxSpeed, 1);
+    const turnFalloff = turnSpeedRatio * turnSpeedRatio;
+    const turnRate = MathUtils.lerp(
+      TUNING.turnSpeedMax,
+      TUNING.turnSpeedMin,
+      turnFalloff
+    );
+    heading.current -= turn * turnRate * delta;
+
     if (forward !== 0) {
-      const speedRatio = speed / TUNING.maxSpeed;
-      const accelFalloff = Math.max(0, 1 - speedRatio * speedRatio);
+      const accelSpeedRatio = speed / TUNING.maxSpeed;
+      const accelFalloff = Math.max(0, 1 - accelSpeedRatio * accelSpeedRatio);
       v.impulseVec
         .copy(v.forwardDir)
         .multiplyScalar(forward * TUNING.acceleration * delta * accelFalloff);
       sphere.applyImpulse(v.impulseVec, true);
     }
-
-    v.velVec.set(velocity.x, 0, velocity.z);
-    const forwardSpeed = v.velVec.dot(v.forwardDir);
-    const lateralSpeed = v.velVec.dot(v.rightDir);
 
     const forwardDragMag = -forwardSpeed * TUNING.forwardDrag * delta;
     const lateralDragMag = -lateralSpeed * TUNING.lateralDrag * delta;
