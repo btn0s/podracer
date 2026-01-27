@@ -6,21 +6,19 @@ import * as Tone from "tone";
 import { useEngineStore, HEAT_TUNING } from "../stores/engineStore";
 
 const HEAT_AUDIO_TUNING = {
-  normalBeepFreq: 600,
-  warningBeepFreq: 800,
-  dangerBeepFreq: 1000,
-  criticalBeepFreq: 1200,
-  normalBeepInterval: 2.0,
-  warningBeepInterval: 1.0,
-  dangerBeepInterval: 0.5,
-  criticalBeepInterval: 0.2,
+  // Only beep when in overheat state
+  overheatBeepFreq: 1200,
+  overheatBeepInterval: 0.2,
   beepDuration: 0.08,
   beepVolume: -12,
   explosionVolume: -6,
+  // Tweakable: only start beeping after this many seconds in overheat while boosting
+  overheatBeepDelayMin: 0.3, // Start beeping after 0.3s of overheat boosting
+  overheatBeepDelayMax: 0.8, // Full intensity beeping by this time
 } as const;
 
 export function HeatAudio() {
-  const { heat, heatState, isDying } = useEngineStore();
+  const { heat, heatState, isDying, overheatBoostTime } = useEngineStore();
 
   const synthRef = useRef<Tone.Synth | null>(null);
   const noiseRef = useRef<Tone.NoiseSynth | null>(null);
@@ -77,30 +75,16 @@ export function HeatAudio() {
     if (isDying) return;
 
     const now = state.clock.elapsedTime;
-    const heatPercent = heat / HEAT_TUNING.maxHeat;
     const isOverheated = heatState === "overheated";
 
-    let beepFreq = 0;
-    let beepInterval = Infinity;
-
-    if (isOverheated) {
-      beepFreq = HEAT_AUDIO_TUNING.criticalBeepFreq;
-      beepInterval = HEAT_AUDIO_TUNING.criticalBeepInterval;
-    } else if (heatPercent > 0.8) {
-      beepFreq = HEAT_AUDIO_TUNING.dangerBeepFreq;
-      beepInterval = HEAT_AUDIO_TUNING.dangerBeepInterval;
-    } else if (heatPercent > 0.6) {
-      beepFreq = HEAT_AUDIO_TUNING.warningBeepFreq;
-      beepInterval = HEAT_AUDIO_TUNING.warningBeepInterval;
-    } else if (heatPercent > 0.3) {
-      beepFreq = HEAT_AUDIO_TUNING.normalBeepFreq;
-      beepInterval = HEAT_AUDIO_TUNING.normalBeepInterval;
+    if (!isOverheated || overheatBoostTime < HEAT_AUDIO_TUNING.overheatBeepDelayMin) {
+      return;
     }
 
-    if (beepFreq > 0 && now - lastBeepTimeRef.current >= beepInterval) {
+    if (now - lastBeepTimeRef.current >= HEAT_AUDIO_TUNING.overheatBeepInterval) {
       Tone.start();
       synthRef.current?.triggerAttackRelease(
-        beepFreq,
+        HEAT_AUDIO_TUNING.overheatBeepFreq,
         HEAT_AUDIO_TUNING.beepDuration
       );
       lastBeepTimeRef.current = now;

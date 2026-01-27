@@ -6,7 +6,7 @@ export const HEAT_TUNING = {
   heatDecayRate: 25,
   driftCoolingRate: 50,
   driftSpeedThreshold: 10,
-  overheatDeathTime: 0.8,
+  overheatDeathTime: 2.0,
 } as const;
 
 export const DEATH_TUNING = {
