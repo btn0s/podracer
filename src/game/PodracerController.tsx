@@ -9,6 +9,7 @@ import type { Group } from "three";
 import { Vector3, MathUtils, PerspectiveCamera } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { Cable } from "./components/Cable";
+import { ExhaustParticles } from "./components/ExhaustParticles";
 import { Controls } from "./Scene";
 import { useSpeedStore } from "./stores/speedStore";
 
@@ -366,6 +367,8 @@ export default function PodracerController({
           segments={cableSegments}
           radius={0.025}
         />
+
+        <ExhaustParticles />
       </group>
     </>
   );

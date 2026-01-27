@@ -9,6 +9,7 @@ import PodracerController from "./PodracerController";
 import { PlayerFollowLight } from "./components/PlayerFollowLight";
 import { InfiniteGround } from "./components/InfiniteGround";
 import { SpeedEffects } from "./components/SpeedEffects";
+import { SpeedLines } from "./components/SpeedLines";
 import { EngineAudio } from "./components/EngineAudio";
 
 export enum Controls {
@@ -42,6 +43,7 @@ function GameWorld() {
         </Physics>
       </Suspense>
       <SpeedEffects />
+      <SpeedLines />
       <EngineAudio />
     </>
   );
