@@ -24,8 +24,8 @@ const MESH_SMOOTHING = 50;
 const TUNING = {
   acceleration: 800,
   maxSpeed: 400,
-  turnSpeedMax: 3.0,
-  turnSpeedMin: 0.8,
+  turnSpeedMax: 3.5,
+  turnSpeedMin: 0.3,
   forwardDrag: 0.15,
   lateralDrag: 5,
   airControlMultiplier: 0.3,
@@ -119,10 +119,11 @@ export default function PodracerController({
     const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
     const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
 
+    const turnFalloff = speedRatio * speedRatio;
     const turnSpeed = MathUtils.lerp(
       TUNING.turnSpeedMax,
       TUNING.turnSpeedMin,
-      speedRatio
+      turnFalloff
     );
     heading.current -= turn * turnSpeed * delta;
 
