@@ -44,6 +44,7 @@ interface PodracerControllerProps {
   cableSegments?: number;
   position?: [number, number, number];
   physicsRef?: React.RefObject<RapierRigidBody | null>;
+  engineGroupRef?: React.RefObject<Group | null>;
 }
 
 export default function PodracerController({
@@ -51,11 +52,13 @@ export default function PodracerController({
   cableSegments = 10,
   position = [0, 3, 0],
   physicsRef,
+  engineGroupRef: externalEngineRef,
 }: PodracerControllerProps) {
   const internalRef = useRef<RapierRigidBody>(null);
   const sphereRef = physicsRef ?? internalRef;
   const meshGroupRef = useRef<Group>(null);
-  const engineGroupRef = useRef<Group>(null);
+  const internalEngineRef = useRef<Group>(null);
+  const engineGroupRef = externalEngineRef ?? internalEngineRef;
   const cockpitRef = useRef<Group>(null);
   const cameraArmRef = useRef<Object3D>(null);
   const [, getKeys] = useKeyboardControls<Controls>();

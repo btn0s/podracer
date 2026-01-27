@@ -5,12 +5,14 @@ import { Physics } from "@react-three/rapier";
 import type { RapierRigidBody } from "@react-three/rapier";
 import { KeyboardControls, Sky, Stats } from "@react-three/drei";
 import { Suspense, useRef } from "react";
+import type { Group } from "three";
 import PodracerController from "./PodracerController";
 import { PlayerFollowLight } from "./components/PlayerFollowLight";
 import { InfiniteGround } from "./components/InfiniteGround";
 import { SpeedEffects } from "./components/SpeedEffects";
 import { SpeedLines } from "./components/SpeedLines";
-import { PodracerEngineAudio } from "./components/PodracerEngineAudio";
+import { AudioListenerSync } from "./audio/AudioListenerSync";
+import { SpatialEngineAudio } from "./audio/SpatialEngineAudio";
 import { DesertTerrain } from "./components/DesertTerrain";
 import { HeatMeter } from "./ui/HeatMeter";
 
@@ -35,6 +37,7 @@ const CANVAS_STYLE = { width: "100vw", height: "100vh" } as const;
 
 function GameWorld() {
   const playerRef = useRef<RapierRigidBody>(null);
+  const engineGroupRef = useRef<Group>(null);
 
   return (
     <>
@@ -44,13 +47,14 @@ function GameWorld() {
       <Suspense fallback={null}>
         <Physics>
           <InfiniteGround playerRef={playerRef} />
-          <PodracerController physicsRef={playerRef} />
+          <PodracerController physicsRef={playerRef} engineGroupRef={engineGroupRef} />
           <DesertTerrain />
         </Physics>
       </Suspense>
       <SpeedEffects />
       <SpeedLines />
-      <PodracerEngineAudio />
+      <AudioListenerSync />
+      <SpatialEngineAudio engineGroupRef={engineGroupRef} />
       <Stats />
     </>
   );

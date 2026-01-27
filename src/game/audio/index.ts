@@ -1,2 +1,3 @@
-export { useAudio, audioManager } from "./useAudio";
-export type { SoundOptions, ActiveSound } from "./AudioManager";
+export { AudioListenerSync } from "./AudioListenerSync";
+export { SpatialEngineAudio } from "./SpatialEngineAudio";
+export { SpatialEngineSynth } from "./SpatialEngineSynth";
