@@ -19,6 +19,7 @@ const RIGHT_COCKPIT_CABLE_ATTACH = new Vector3(0.5, 0, 3.3);
 const RAY_DOWN = new Vector3(0, -1, 0);
 const GROUND_CHECK_DISTANCE = 1.5;
 const HOVER_HEIGHT = 1.0;
+const MESH_SMOOTHING = 50;
 
 const TUNING = {
   acceleration: 800,
@@ -77,6 +78,7 @@ export default function PodracerController({
 
   const scratchVectors = useMemo(
     () => ({
+      targetPos: new Vector3(),
       forwardDir: new Vector3(),
       rightDir: new Vector3(),
       impulseVec: new Vector3(),
@@ -100,11 +102,15 @@ export default function PodracerController({
     const v = scratchVectors;
 
     const pos = sphere.translation();
-    mesh.position.set(pos.x, HOVER_HEIGHT, pos.z);
-
+    v.targetPos.set(pos.x, HOVER_HEIGHT, pos.z);
+    
     if (!cameraInitialized.current) {
-      v.smoothedLookAt.copy(mesh.position);
+      mesh.position.copy(v.targetPos);
+      v.smoothedLookAt.copy(v.targetPos);
       cameraInitialized.current = true;
+    } else {
+      const meshFactor = 1 - Math.exp(-MESH_SMOOTHING * delta);
+      mesh.position.lerp(v.targetPos, meshFactor);
     }
 
     const keys = getKeys();
