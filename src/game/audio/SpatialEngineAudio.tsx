@@ -233,41 +233,28 @@ export function SpatialEngineAudio({ engineGroupRef }: SpatialEngineAudioProps) 
       const whooshFilter = new Tone.Filter({
         type: "bandpass",
         frequency: 300,
-        Q: 1,
+        Q: 1.2,
       }).toDestination();
       const whoosh = new Tone.Noise("pink").connect(whooshFilter);
-      whoosh.volume.value = -8;
+      whoosh.volume.value = -14;
       whoosh.start();
-      whooshFilter.frequency.rampTo(2000, 0.15);
-      whooshFilter.frequency.rampTo(600, 0.3);
+      whooshFilter.frequency.rampTo(1600, 0.12);
+      whooshFilter.frequency.rampTo(500, 0.25);
       
       // Sub thump
       const thump = new Tone.Synth({
         oscillator: { type: "sine" },
-        envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 },
+        envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.08 },
       }).toDestination();
-      thump.volume.value = -6;
-      thump.triggerAttackRelease(50, 0.15);
-      
-      // High sizzle
-      const sizzleFilter = new Tone.Filter({
-        type: "highpass",
-        frequency: 3000,
-        Q: 0.5,
-      }).toDestination();
-      const sizzle = new Tone.Noise("white").connect(sizzleFilter);
-      sizzle.volume.value = -18;
-      sizzle.start();
+      thump.volume.value = -10;
+      thump.triggerAttackRelease(45, 0.12);
       
       setTimeout(() => {
         whoosh.stop();
-        sizzle.stop();
         whoosh.dispose();
         whooshFilter.dispose();
         thump.dispose();
-        sizzle.dispose();
-        sizzleFilter.dispose();
-      }, 600);
+      }, 500);
     }
     prevBoostingRef.current = isBoosting;
 
