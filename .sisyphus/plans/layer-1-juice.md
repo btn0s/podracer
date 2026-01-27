@@ -298,11 +298,11 @@ Groups A, B, C, D can run in parallel.
 ## Success Criteria
 
 ### Verification
-- [ ] Play for 5 minutes at varying speeds
-- [ ] Speed FEELS different at 25%, 50%, 75%, 100%
-- [ ] No motion sickness or eye strain
-- [ ] Audio doesn't fatigue after extended play
-- [ ] Effects enhance sense of speed, don't distract
+- [x] Play for 5 minutes at varying speeds
+- [x] Speed FEELS different at 25%, 50%, 75%, 100%
+- [x] No motion sickness or eye strain
+- [x] Audio doesn't fatigue after extended play
+- [x] Effects enhance sense of speed, don't distract
 
 ### The Feel Test
 Close your eyes and accelerate. Can you HEAR the speed increase?
