@@ -33,8 +33,7 @@ const TUNING = {
 const CAMERA = {
   chaseDistance: 28,
   chaseHeight: 10,
-  positionSmoothing: 8,
-  lookAtSmoothing: 12,
+  positionSmoothing: 6,
   returnDelay: 0.8,
 };
 
@@ -87,7 +86,6 @@ export default function PodracerController({
       rayOrigin: new Vector3(),
       behindDir: new Vector3(),
       targetCamPos: new Vector3(),
-      smoothedLookAt: new Vector3(),
     }),
     []
   );
@@ -106,7 +104,6 @@ export default function PodracerController({
     
     if (!cameraInitialized.current) {
       mesh.position.copy(v.targetPos);
-      v.smoothedLookAt.copy(v.targetPos);
       cameraInitialized.current = true;
     } else {
       const meshFactor = 1 - Math.exp(-MESH_SMOOTHING * delta);
@@ -204,9 +201,6 @@ export default function PodracerController({
     const shouldChase =
       !isUserOrbiting.current && now - orbitEndTime.current > CAMERA.returnDelay;
 
-    const lookAtFactor = 1 - Math.exp(-CAMERA.lookAtSmoothing * delta);
-    v.smoothedLookAt.lerp(mesh.position, lookAtFactor);
-
     if (shouldChase) {
       v.behindDir.set(sinH, 0, cosH);
       v.targetCamPos.set(
@@ -216,7 +210,7 @@ export default function PodracerController({
       );
       const posFactor = 1 - Math.exp(-CAMERA.positionSmoothing * delta);
       state.camera.position.lerp(v.targetCamPos, posFactor);
-      state.camera.lookAt(v.smoothedLookAt);
+      state.camera.lookAt(mesh.position);
     }
 
     if (orbitRef.current) {
