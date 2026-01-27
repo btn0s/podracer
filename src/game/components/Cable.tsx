@@ -176,6 +176,12 @@ export function Cable({
     );
   }, []);
 
+  useEffect(() => {
+    return () => {
+      initialGeometry.dispose();
+    };
+  }, [initialGeometry]);
+
   return (
     <mesh ref={meshRef} geometry={initialGeometry}>
       <meshStandardMaterial

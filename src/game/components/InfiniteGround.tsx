@@ -3,6 +3,7 @@
 import { useRef, useState, useMemo, useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import type { RapierRigidBody } from "@react-three/rapier";
 import type { InstancedMesh } from "three";
 import { Object3D, ShaderMaterial, Color } from "three";
 
@@ -74,8 +75,8 @@ interface InfiniteGroundProps {
 
 export function InfiniteGround({ playerRef }: InfiniteGroundProps) {
   const instancedRef = useRef<InstancedMesh>(null);
+  const groundBodyRef = useRef<RapierRigidBody>(null);
   const colliderPosRef = useRef({ x: 0, z: 0 });
-  const [colliderPos, setColliderPos] = useState<[number, number, number]>([0, -0.25, 0]);
   const [chunks, setChunks] = useState<ChunkKey[]>(() => generateChunksAround(0, 0));
   const lastChunkX = useRef<number>(0);
   const lastChunkZ = useRef<number>(0);
@@ -99,6 +100,12 @@ export function InfiniteGround({ playerRef }: InfiniteGroundProps) {
     });
   }, []);
 
+  useEffect(() => {
+    return () => {
+      gridMaterial.dispose();
+    };
+  }, [gridMaterial]);
+
   useFrame(() => {
     if (!playerRef.current) return;
 
@@ -111,7 +118,9 @@ export function InfiniteGround({ playerRef }: InfiniteGroundProps) {
     
     if (snappedX !== colliderPosRef.current.x || snappedZ !== colliderPosRef.current.z) {
       colliderPosRef.current = { x: snappedX, z: snappedZ };
-      setColliderPos([snappedX, -0.25, snappedZ]);
+      if (groundBodyRef.current) {
+        groundBodyRef.current.setTranslation({ x: snappedX, y: -0.25, z: snappedZ }, true);
+      }
     }
 
     if (chunkX === lastChunkX.current && chunkZ === lastChunkZ.current) return;
@@ -124,7 +133,7 @@ export function InfiniteGround({ playerRef }: InfiniteGroundProps) {
   useEffect(() => {
     if (!instancedRef.current) return;
 
-    chunks.forEach((chunk, i) => {
+    chunks.forEach((chunk: ChunkKey, i: number) => {
       dummy.position.set(chunk.x * CHUNK_SIZE, 0, chunk.z * CHUNK_SIZE);
       dummy.rotation.x = -Math.PI / 2;
       dummy.updateMatrix();
@@ -154,9 +163,9 @@ export function InfiniteGround({ playerRef }: InfiniteGroundProps) {
       </instancedMesh>
 
       <RigidBody
-        key={`collider-${colliderPos[0]}-${colliderPos[2]}`}
+        ref={groundBodyRef}
         type="fixed"
-        position={colliderPos}
+        position={[0, -0.25, 0]}
         colliders={false}
       >
         <CuboidCollider args={[COLLIDER_SIZE, 0.25, COLLIDER_SIZE]} />

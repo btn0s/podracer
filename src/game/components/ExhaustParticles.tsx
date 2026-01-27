@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useShallow } from "zustand/react/shallow";
 import * as THREE from "three";
@@ -115,6 +115,13 @@ export function ExhaustParticles({ podracerRef, engineGroupRef }: ExhaustParticl
       depthWrite: false,
     });
   }, []);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+      material.dispose();
+    };
+  }, [geometry, material]);
 
   useFrame((state, delta) => {
     if (!pointsRef.current || !podracerRef.current || !engineGroupRef.current) return;

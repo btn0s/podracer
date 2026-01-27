@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
@@ -106,6 +106,13 @@ export function DustParticles({ podracerRef }: DustParticlesProps) {
       depthWrite: false,
     });
   }, []);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+      material.dispose();
+    };
+  }, [geometry, material]);
 
   useFrame((state, delta) => {
     if (!pointsRef.current || !podracerRef.current) return;

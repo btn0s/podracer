@@ -5,7 +5,11 @@ interface SpeedState {
   setSpeedRatio: (ratio: number) => void;
 }
 
-export const useSpeedStore = create<SpeedState>((set) => ({
+export const useSpeedStore = create<SpeedState>((set, get) => ({
   speedRatio: 0,
-  setSpeedRatio: (ratio) => set({ speedRatio: ratio }),
+  setSpeedRatio: (ratio) => {
+    if (Math.abs(get().speedRatio - ratio) > 0.001) {
+      set({ speedRatio: ratio });
+    }
+  },
 }));
