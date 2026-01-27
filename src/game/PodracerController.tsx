@@ -1,6 +1,6 @@
 "use client";
 
-import { RigidBody, BallCollider, useRapier } from "@react-three/rapier";
+import { RigidBody, BallCollider } from "@react-three/rapier";
 import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import { OrbitControls, useKeyboardControls } from "@react-three/drei";
@@ -16,19 +16,17 @@ const RIGHT_ENGINE_CABLE_ATTACH = new Vector3(1.5, 0, 2);
 const LEFT_COCKPIT_CABLE_ATTACH = new Vector3(-0.5, 0, 3.3);
 const RIGHT_COCKPIT_CABLE_ATTACH = new Vector3(0.5, 0, 3.3);
 
-const RAY_DOWN = new Vector3(0, -1, 0);
-const GROUND_CHECK_DISTANCE = 1.5;
 const HOVER_HEIGHT = 1.0;
 const MESH_SMOOTHING = 50;
 
 const TUNING = {
-  acceleration: 800,
-  maxSpeed: 400,
-  turnSpeedMax: 3.5,
-  turnSpeedMin: 0.3,
-  forwardDrag: 0.15,
-  lateralDrag: 5,
-  airControlMultiplier: 0.3,
+  acceleration: 150,
+  braking: 100,
+  maxSpeed: 200,
+  drag: 0.4,
+  turnRateMax: 3.0,
+  turnRateMin: 0.4,
+  driftFactor: 0.92,
 };
 
 const CAMERA = {
@@ -62,9 +60,8 @@ export default function PodracerController({
   const engineGroupRef = useRef<Group>(null);
   const orbitRef = useRef<OrbitControlsImpl>(null);
   const [, getKeys] = useKeyboardControls<Controls>();
-  const { world } = useRapier();
 
-  const heading = useRef(0);
+  const moveAngle = useRef(0);
   const currentRoll = useRef(0);
   const isUserOrbiting = useRef(false);
   const orbitEndTime = useRef(0);
@@ -79,12 +76,6 @@ export default function PodracerController({
   const scratchVectors = useMemo(
     () => ({
       targetPos: new Vector3(),
-      forwardDir: new Vector3(),
-      rightDir: new Vector3(),
-      impulseVec: new Vector3(),
-      velVec: new Vector3(),
-      dragVec: new Vector3(),
-      rayOrigin: new Vector3(),
       behindDir: new Vector3(),
       targetCamPos: new Vector3(),
     }),
@@ -115,46 +106,39 @@ export default function PodracerController({
     const forward = (keys.forward ? 1 : 0) - (keys.back ? 1 : 0);
     const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
 
-    const sinH = Math.sin(heading.current);
-    const cosH = Math.cos(heading.current);
-    v.forwardDir.set(-sinH, 0, -cosH);
-    v.rightDir.set(-cosH, 0, sinH);
+    const vel = sphere.linvel();
+    let speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
+    const speedRatio = Math.min(speed / TUNING.maxSpeed, 1);
 
-    const velocity = sphere.linvel();
-    const speed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
-    v.velVec.set(velocity.x, 0, velocity.z);
-    const forwardSpeed = v.velVec.dot(v.forwardDir);
-    const lateralSpeed = v.velVec.dot(v.rightDir);
-
-    const forwardSpeedAbs = Math.abs(forwardSpeed);
-    const turnSpeedRatio = Math.min(forwardSpeedAbs / TUNING.maxSpeed, 1);
-    const turnFalloff = turnSpeedRatio * turnSpeedRatio;
-    const turnRate = MathUtils.lerp(
-      TUNING.turnSpeedMax,
-      TUNING.turnSpeedMin,
-      turnFalloff
-    );
-    heading.current -= turn * turnRate * delta;
-
-    if (forward !== 0) {
-      const accelSpeedRatio = speed / TUNING.maxSpeed;
-      const accelFalloff = Math.max(0, 1 - accelSpeedRatio * accelSpeedRatio);
-      v.impulseVec
-        .copy(v.forwardDir)
-        .multiplyScalar(forward * TUNING.acceleration * delta * accelFalloff);
-      sphere.applyImpulse(v.impulseVec, true);
+    if (speed > 0.5) {
+      moveAngle.current = Math.atan2(-vel.x, -vel.z);
     }
 
-    const forwardDragMag = -forwardSpeed * TUNING.forwardDrag * delta;
-    const lateralDragMag = -lateralSpeed * TUNING.lateralDrag * delta;
-    v.dragVec.set(
-      v.forwardDir.x * forwardDragMag + v.rightDir.x * lateralDragMag,
-      0,
-      v.forwardDir.z * forwardDragMag + v.rightDir.z * lateralDragMag
-    );
-    sphere.applyImpulse(v.dragVec, true);
+    const turnRate = MathUtils.lerp(TUNING.turnRateMax, TUNING.turnRateMin, speedRatio);
+    moveAngle.current -= turn * turnRate * delta;
 
-    mesh.rotation.y = heading.current;
+    if (forward > 0) {
+      speed += TUNING.acceleration * delta * (1 - speedRatio);
+    } else if (forward < 0) {
+      speed -= TUNING.braking * delta;
+    }
+
+    speed *= 1 - TUNING.drag * delta;
+    speed = Math.max(0, Math.min(speed, TUNING.maxSpeed));
+
+    const newVelX = -Math.sin(moveAngle.current) * speed;
+    const newVelZ = -Math.cos(moveAngle.current) * speed;
+    sphere.setLinvel({ x: newVelX, y: vel.y, z: newVelZ }, true);
+
+    const visualAngle = MathUtils.lerp(
+      mesh.rotation.y,
+      moveAngle.current,
+      TUNING.driftFactor
+    );
+    mesh.rotation.y = visualAngle;
+    
+    const sinH = Math.sin(visualAngle);
+    const cosH = Math.cos(visualAngle);
 
     const targetRoll = -turn * VISUALS.engineRollAngle;
     currentRoll.current = MathUtils.lerp(
@@ -182,28 +166,6 @@ export default function PodracerController({
         RIGHT_ENGINE_CABLE_ATTACH.y * cosRoll,
       RIGHT_ENGINE_CABLE_ATTACH.z
     );
-
-    v.rayOrigin.set(pos.x, pos.y, pos.z);
-    const hit = world.castRay(
-      {
-        origin: v.rayOrigin,
-        dir: RAY_DOWN,
-        pointAt: (t: number) =>
-          v.rayOrigin.clone().addScaledVector(RAY_DOWN, t),
-      },
-      GROUND_CHECK_DISTANCE,
-      true
-    );
-    const isGrounded = hit !== null;
-
-    if (!isGrounded && forward !== 0) {
-      v.impulseVec
-        .copy(v.forwardDir)
-        .multiplyScalar(
-          forward * TUNING.acceleration * delta * TUNING.airControlMultiplier
-        );
-      sphere.applyImpulse(v.impulseVec, true);
-    }
 
     const now = state.clock.elapsedTime;
     const shouldChase =
