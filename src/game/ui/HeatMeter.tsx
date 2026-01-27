@@ -1,16 +1,15 @@
 "use client";
 
 import { useSpeedStore } from "../stores/speedStore";
-import { useEngineStore, ENGINE_TUNING } from "../stores/engineStore";
+import { useEngineStore, ENGINE_TUNING, HEAT_TUNING } from "../stores/engineStore";
 
 export function HeatMeter() {
   const speedRatio = useSpeedStore((state) => state.speedRatio);
-  const { engines, isBoosting, isDying } = useEngineStore();
+  const { heat, engines, isBoosting, isOverheated, isDying } = useEngineStore();
 
   const speed = Math.round(speedRatio * 600);
   const lowestHealth = Math.min(engines.left.health, engines.right.health);
-  const avgHealth = (engines.left.health + engines.right.health) / 2;
-  const heatPercent = 1 - avgHealth / 100;
+  const heatPercent = heat / HEAT_TUNING.maxHeat;
 
   const getEngineColor = (health: number, isDestroyed: boolean) => {
     if (isDestroyed) return "#1f2937";
@@ -52,35 +51,80 @@ export function HeatMeter() {
         }}
       >
         {[
-          { health: leftHeight, color: leftColor, destroyed: engines.left.isDestroyed },
-          { health: rightHeight, color: rightColor, destroyed: engines.right.isDestroyed },
-        ].map((engine, i) => (
-          <div
-            key={i}
-            style={{
-              width: 28,
-              height: 90,
-              background: "rgba(0, 40, 60, 0.8)",
-              border: `2px solid ${engine.destroyed ? "rgba(100, 100, 100, 0.4)" : "rgba(0, 180, 220, 0.6)"}`,
-              borderRadius: 4,
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "flex-end",
-              overflow: "hidden",
-              boxShadow: engine.destroyed ? "none" : "0 0 10px rgba(0, 180, 220, 0.3)",
-            }}
-          >
+          { health: leftHeight, color: leftColor, destroyed: engines.left.isDestroyed, label: "L" },
+          { health: rightHeight, color: rightColor, destroyed: engines.right.isDestroyed, label: "R" },
+        ].map((engine, i) => {
+          const isOverheating = isOverheated && !engine.destroyed;
+          const glowColor = isOverheating ? "#ef4444" : engine.color;
+          const glowIntensity = isOverheating ? "0 0 20px #ef4444, 0 0 40px #ef4444" : `0 0 8px ${engine.color}`;
+          
+          return (
             <div
+              key={i}
               style={{
-                width: "100%",
-                height: `${engine.health}%`,
-                background: engine.color,
-                boxShadow: engine.destroyed ? "none" : `0 0 8px ${engine.color}`,
-                transition: "height 0.1s ease-out, background 0.15s ease",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 4,
               }}
-            />
-          </div>
-        ))}
+            >
+              <div
+                style={{
+                  width: 28,
+                  height: 90,
+                  background: "rgba(0, 40, 60, 0.8)",
+                  border: `2px solid ${engine.destroyed ? "rgba(100, 100, 100, 0.4)" : isOverheating ? "#ef4444" : "rgba(0, 180, 220, 0.6)"}`,
+                  borderRadius: 4,
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "flex-end",
+                  overflow: "hidden",
+                  boxShadow: engine.destroyed ? "none" : isOverheating ? "0 0 15px rgba(239, 68, 68, 0.6)" : "0 0 10px rgba(0, 180, 220, 0.3)",
+                  animation: isOverheating ? "engineOverheatPulse 0.15s infinite" : "none",
+                  position: "relative",
+                }}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: `${engine.health}%`,
+                    background: isOverheating ? "#ef4444" : engine.color,
+                    boxShadow: engine.destroyed ? "none" : glowIntensity,
+                    transition: "height 0.1s ease-out, background 0.15s ease",
+                  }}
+                />
+                {isOverheating && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: 4,
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                      fontSize: 10,
+                      fontWeight: "bold",
+                      color: "#ef4444",
+                      textShadow: "0 0 4px #ef4444",
+                      animation: "warningFlash 0.2s infinite",
+                    }}
+                  >
+                    !
+                  </div>
+                )}
+              </div>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontFamily: "monospace",
+                  color: engine.destroyed ? "rgba(100, 100, 100, 0.6)" : isOverheating ? "#ef4444" : "rgba(0, 180, 220, 0.8)",
+                  fontWeight: "bold",
+                  textShadow: isOverheating ? "0 0 4px #ef4444" : "none",
+                }}
+              >
+                {engine.label}
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       <div
@@ -119,20 +163,21 @@ export function HeatMeter() {
             }}
           />
 
-          {(isBoosting || heatPercent > 0) && (
+          {(isBoosting || heatPercent > 0 || isOverheated) && (
             <circle
               cx="60"
               cy="60"
               r="44"
               fill="none"
-              stroke={isBoosting ? "#d946ef" : "#a855f7"}
+              stroke={isOverheated ? "#ef4444" : heatPercent > 0.8 ? "#f97316" : isBoosting ? "#d946ef" : "#a855f7"}
               strokeWidth="6"
-              strokeDasharray={`${heatPercent * 276} 276`}
+              strokeDasharray={isOverheated ? "276 276" : `${heatPercent * 276} 276`}
               strokeDashoffset="0"
               transform="rotate(-90 60 60)"
               style={{
-                filter: `drop-shadow(0 0 6px ${isBoosting ? "#d946ef" : "#a855f7"})`,
+                filter: `drop-shadow(0 0 6px ${isOverheated ? "#ef4444" : heatPercent > 0.8 ? "#f97316" : isBoosting ? "#d946ef" : "#a855f7"})`,
                 transition: "stroke-dasharray 0.05s linear",
+                animation: isOverheated ? "overheatPulse 0.15s infinite" : "none",
               }}
             />
           )}
@@ -168,14 +213,24 @@ export function HeatMeter() {
         </svg>
       </div>
 
-      {isCritical && (
-        <style>{`
-          @keyframes warningPulse {
-            0%, 100% { opacity: 0; }
-            50% { opacity: 0.15; }
-          }
-        `}</style>
-      )}
+      <style>{`
+        @keyframes warningPulse {
+          0%, 100% { opacity: 0; }
+          50% { opacity: 0.15; }
+        }
+        @keyframes overheatPulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.5; }
+        }
+        @keyframes engineOverheatPulse {
+          0%, 100% { border-color: #ef4444; box-shadow: 0 0 15px rgba(239, 68, 68, 0.6); }
+          50% { border-color: #fca5a5; box-shadow: 0 0 25px rgba(239, 68, 68, 0.9); }
+        }
+        @keyframes warningFlash {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.3; }
+        }
+      `}</style>
       {isCritical && (
         <div
           style={{

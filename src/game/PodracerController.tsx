@@ -13,7 +13,7 @@ import { ExhaustParticles } from "./components/ExhaustParticles";
 import { DustParticles } from "./components/DustParticles";
 import { Controls } from "./Scene";
 import { useSpeedStore } from "./stores/speedStore";
-import { useEngineStore, ENGINE_TUNING, BOOST_TUNING } from "./stores/engineStore";
+import { useEngineStore, ENGINE_TUNING, BOOST_TUNING, HEAT_TUNING } from "./stores/engineStore";
 
 function simplex2D(x: number, y: number): number {
   const F2 = 0.5 * (Math.sqrt(3) - 1);
@@ -135,18 +135,17 @@ export default function PodracerController({
   const { camera } = useThree();
 
   const {
+    heat,
     engines,
     isBoosting: storeIsBoosting,
     isDying,
     needsRespawn,
-    damageBothEngines,
-    healEngine,
+    addHeat,
+    coolHeat,
     setIsBoosting,
     updateDeath,
     clearRespawn,
     reset: resetEngines,
-    getAliveEngineCount,
-    getDestroyedSide,
   } = useEngineStore();
 
   const moveAngle = useRef(0);
@@ -217,9 +216,6 @@ export default function PodracerController({
     }
 
     updateDeath(delta);
-    
-    const aliveEngines = getAliveEngineCount();
-    const destroyedSide = getDestroyedSide();
 
     const pos = sphere.translation();
     v.targetPos.set(pos.x, HOVER_HEIGHT, pos.z);
@@ -235,8 +231,7 @@ export default function PodracerController({
     const keys = getKeys();
     const forward = (keys.forward ? 1 : 0) - (keys.back ? 1 : 0);
     let turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    const canBoost = aliveEngines === 2 && !isDying;
-    const wantsBoost = keys.boost && canBoost;
+    const wantsBoost = keys.boost && !isDying;
 
     const vel = sphere.linvel();
     let speed = Math.sqrt(vel.x ** 2 + vel.z ** 2);
@@ -250,10 +245,6 @@ export default function PodracerController({
       const now = state.clock.elapsedTime;
       const noise = simplex2D(now * ENGINE_TUNING.deathSteerNoiseFreq, 0);
       turn += noise * ENGINE_TUNING.deathSteerNoise;
-    } else if (aliveEngines === 1) {
-      effectiveMaxSpeed = TUNING.maxSpeed * ENGINE_TUNING.oneEngineSpeedPenalty;
-      const pullDirection = destroyedSide === "left" ? -1 : 1;
-      turn += pullDirection * ENGINE_TUNING.oneEnginePullStrength * delta * 60;
     } else if (wantsBoost) {
       effectiveMaxSpeed = TUNING.maxSpeed * BOOST_TUNING.speedMultiplier;
     }
@@ -283,12 +274,13 @@ export default function PodracerController({
     speed = Math.max(0, Math.min(speed, effectiveMaxSpeed));
 
     if (isBoosting) {
-      damageBothEngines(ENGINE_TUNING.boostHeatDamage * delta);
+      addHeat(HEAT_TUNING.heatBuildRate * delta);
     } else if (!isDying) {
-      const isDrifting = Math.abs(turn) > 0.1 && speed > ENGINE_TUNING.driftSpeedThreshold;
+      const isDrifting = Math.abs(turn) > 0.1 && speed > HEAT_TUNING.driftSpeedThreshold;
       if (isDrifting) {
-        healEngine("left", ENGINE_TUNING.driftCooling * delta);
-        healEngine("right", ENGINE_TUNING.driftCooling * delta);
+        coolHeat(HEAT_TUNING.driftCoolingRate * delta);
+      } else {
+        coolHeat(HEAT_TUNING.heatDecayRate * delta);
       }
     }
 

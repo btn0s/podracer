@@ -1,19 +1,26 @@
 import { create } from "zustand";
 
+export const HEAT_TUNING = {
+  maxHeat: 100,
+  heatBuildRate: 50,
+  heatDecayRate: 20,
+  driftCoolingRate: 40,
+  driftSpeedThreshold: 10,
+  overheatDamage: 45,
+  overheatRecoveryTime: 1.5,
+  warningThreshold: 60,
+  dangerThreshold: 80,
+  criticalThreshold: 90,
+} as const;
+
 export const ENGINE_TUNING = {
   maxHealth: 100,
-  boostHeatDamage: 35,
-  passiveRegen: 0,
-  driftCooling: 8,
-  driftSpeedThreshold: 10,
   collisionDamageMultiplier: 0.5,
   collisionSpeedThreshold: 30,
   warningHealthThreshold: 60,
   dangerHealthThreshold: 40,
   criticalHealthThreshold: 20,
-  oneEngineSpeedPenalty: 0.7,
-  oneEnginePullStrength: 1.5,
-  deathDuration: 2.5,
+  deathDuration: 2.0,
   deathDragMultiplier: 3,
   deathSteerNoise: 4,
   deathSteerNoiseFreq: 8,
@@ -32,18 +39,23 @@ interface EngineState {
 }
 
 interface EngineStoreState {
+  heat: number;
   engines: {
     left: EngineState;
     right: EngineState;
   };
   isBoosting: boolean;
+  isOverheated: boolean;
+  overheatRecoveryRemaining: number;
   isDying: boolean;
   deathTimeRemaining: number;
   needsRespawn: boolean;
 
+  addHeat: (amount: number) => void;
+  coolHeat: (amount: number) => void;
+  updateOverheatRecovery: (delta: number) => void;
   damageEngine: (side: EngineSide, amount: number) => void;
   damageBothEngines: (amount: number) => void;
-  healEngine: (side: EngineSide, amount: number) => void;
   setIsBoosting: (boosting: boolean) => void;
   updateDeath: (delta: number) => void;
   clearRespawn: () => void;
@@ -53,6 +65,7 @@ interface EngineStoreState {
   getDestroyedSide: () => EngineSide | null;
   getAverageHealth: () => number;
   getLowestHealth: () => number;
+  canBoost: () => boolean;
 }
 
 const createFreshEngine = (): EngineState => ({
@@ -61,14 +74,53 @@ const createFreshEngine = (): EngineState => ({
 });
 
 export const useEngineStore = create<EngineStoreState>((set, get) => ({
+  heat: 0,
   engines: {
     left: createFreshEngine(),
     right: createFreshEngine(),
   },
   isBoosting: false,
+  isOverheated: false,
+  overheatRecoveryRemaining: 0,
   isDying: false,
   deathTimeRemaining: 0,
   needsRespawn: false,
+
+  addHeat: (amount) => {
+    const { heat, isDying, isOverheated } = get();
+    if (isDying || isOverheated) return;
+    
+    const newHeat = heat + amount;
+    
+    if (newHeat >= HEAT_TUNING.maxHeat) {
+      get().damageBothEngines(HEAT_TUNING.overheatDamage);
+      set({ 
+        heat: 0, 
+        isOverheated: true,
+        overheatRecoveryRemaining: HEAT_TUNING.overheatRecoveryTime,
+        isBoosting: false,
+      });
+    } else {
+      set({ heat: newHeat });
+    }
+  },
+
+  coolHeat: (amount) => {
+    const { heat } = get();
+    set({ heat: Math.max(0, heat - amount) });
+  },
+
+  updateOverheatRecovery: (delta) => {
+    const { isOverheated, overheatRecoveryRemaining } = get();
+    if (!isOverheated) return;
+
+    const newTime = overheatRecoveryRemaining - delta;
+    if (newTime <= 0) {
+      set({ isOverheated: false, overheatRecoveryRemaining: 0 });
+    } else {
+      set({ overheatRecoveryRemaining: newTime });
+    }
+  },
 
   damageEngine: (side, amount) => {
     const { engines, isDying } = get();
@@ -90,7 +142,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     
     set({ engines: newEngines });
     
-    if (newEngines.left.isDestroyed && newEngines.right.isDestroyed) {
+    if (nowDestroyed) {
       set({
         isDying: true,
         deathTimeRemaining: ENGINE_TUNING.deathDuration,
@@ -103,28 +155,6 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     const { damageEngine } = get();
     damageEngine("left", amount);
     damageEngine("right", amount);
-  },
-
-  healEngine: (side, amount) => {
-    const { engines } = get();
-    const engine = engines[side];
-    if (engine.isDestroyed) return;
-    
-    const otherSide = side === "left" ? "right" : "left";
-    const otherDestroyed = engines[otherSide].isDestroyed;
-    if (otherDestroyed) return;
-    
-    const newHealth = Math.min(ENGINE_TUNING.maxHealth, engine.health + amount);
-    
-    set({
-      engines: {
-        ...engines,
-        [side]: {
-          ...engine,
-          health: newHealth,
-        },
-      },
-    });
   },
 
   setIsBoosting: (boosting) => set({ isBoosting: boosting }),
@@ -149,11 +179,14 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
 
   reset: () =>
     set({
+      heat: 0,
       engines: {
         left: createFreshEngine(),
         right: createFreshEngine(),
       },
       isBoosting: false,
+      isOverheated: false,
+      overheatRecoveryRemaining: 0,
       isDying: false,
       deathTimeRemaining: 0,
       needsRespawn: false,
@@ -179,5 +212,10 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   getLowestHealth: () => {
     const { engines } = get();
     return Math.min(engines.left.health, engines.right.health);
+  },
+
+  canBoost: () => {
+    const { isOverheated, isDying, getAliveEngineCount } = get();
+    return !isOverheated && !isDying && getAliveEngineCount() === 2;
   },
 }));
