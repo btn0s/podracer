@@ -5,8 +5,26 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useSpeedStore } from "../stores/speedStore";
 
-const LINE_COUNT = 100;
+const LINE_COUNT = 25;
 const SPEED_THRESHOLD = 0.25;
+
+const TUNING = {
+  baseSpeed: 0.3,
+  speedMultiplier: 2.5,
+  lineSpeedMin: 1.2,
+  lineSpeedRange: 1.5,
+  lineLengthMin: 0.15,
+  lineLengthRange: 0.35,
+  innerRadiusStart: 0.3,
+  innerRadiusGrowth: 0.6,
+  outerRadiusBase: 1.5,
+  outerRadiusSpeedBonus: 3,
+  fadeInRate: 4,
+  fadeOutPower: 0.5,
+  alphaInner: 0.7,
+  alphaOuter: 1.0,
+  globalOpacity: 0.8,
+};
 
 interface LineState {
   angle: number;
@@ -70,7 +88,7 @@ export function SpeedLines() {
 
   useFrame((_, delta) => {
     const effectStrength = Math.max(0, (speedRatio - SPEED_THRESHOLD) / (1 - SPEED_THRESHOLD));
-    material.uniforms.uOpacity.value = effectStrength * 0.8;
+    material.uniforms.uOpacity.value = effectStrength * TUNING.globalOpacity;
 
     if (effectStrength <= 0) return;
 
@@ -80,17 +98,17 @@ export function SpeedLines() {
     for (let i = 0; i < LINE_COUNT; i++) {
       const line = lines.current[i];
       
-      line.progress += line.speed * delta * (0.5 + effectStrength);
+      line.progress += line.speed * delta * (TUNING.baseSpeed + effectStrength * TUNING.speedMultiplier);
 
       if (line.progress > 1) {
         line.progress = 0;
         line.angle = Math.random() * Math.PI * 2;
-        line.speed = 0.8 + Math.random() * 1.2;
-        line.length = 0.1 + Math.random() * 0.25 * effectStrength;
+        line.speed = TUNING.lineSpeedMin + Math.random() * TUNING.lineSpeedRange;
+        line.length = TUNING.lineLengthMin + Math.random() * TUNING.lineLengthRange;
       }
 
-      const innerRadius = 0.4 + line.progress * 0.5;
-      const outerRadius = innerRadius + line.length * (1.0 + effectStrength * 2);
+      const innerRadius = TUNING.innerRadiusStart + line.progress * TUNING.innerRadiusGrowth;
+      const outerRadius = innerRadius + line.length * (TUNING.outerRadiusBase + effectStrength * TUNING.outerRadiusSpeedBonus);
 
       const cos = Math.cos(line.angle);
       const sin = Math.sin(line.angle);
@@ -104,10 +122,10 @@ export function SpeedLines() {
       positions[idx + 5] = 0;
 
       const alphaIdx = i * 2;
-      const fadeIn = Math.min(line.progress * 5, 1);
-      const fadeOut = 1 - line.progress;
-      alphas[alphaIdx] = fadeIn * fadeOut * 0.5;
-      alphas[alphaIdx + 1] = fadeIn * fadeOut * 1.0;
+      const fadeIn = Math.min(line.progress * TUNING.fadeInRate, 1);
+      const fadeOut = 1 - Math.pow(line.progress, TUNING.fadeOutPower);
+      alphas[alphaIdx] = fadeIn * fadeOut * TUNING.alphaInner;
+      alphas[alphaIdx + 1] = fadeIn * fadeOut * TUNING.alphaOuter;
     }
 
     geometry.attributes.position.needsUpdate = true;
