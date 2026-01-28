@@ -15,6 +15,9 @@ import { AudioListenerSync } from "./audio/AudioListenerSync";
 import { SpatialEngineAudio } from "./audio/SpatialEngineAudio";
 import { DesertTerrain } from "./components/DesertTerrain";
 import { HeatMeter } from "./ui/HeatMeter";
+import { MultiplayerPanel } from "./ui/MultiplayerPanel";
+import { RemotePlayerList } from "./components/RemotePlayerList";
+import { useRoom } from "./network/useRoom";
 
 
 export enum Controls {
@@ -38,6 +41,7 @@ const CANVAS_STYLE = { width: "100vw", height: "100vh" } as const;
 function GameWorld() {
   const playerRef = useRef<RapierRigidBody>(null);
   const engineGroupRef = useRef<Group>(null);
+  const { sendMovement } = useRoom();
 
   return (
     <>
@@ -47,8 +51,13 @@ function GameWorld() {
       <Suspense fallback={null}>
         <Physics>
           <InfiniteGround playerRef={playerRef} />
-          <PodracerController physicsRef={playerRef} engineGroupRef={engineGroupRef} />
+          <PodracerController
+            physicsRef={playerRef}
+            engineGroupRef={engineGroupRef}
+            onMovement={sendMovement}
+          />
           <DesertTerrain />
+          <RemotePlayerList />
         </Physics>
       </Suspense>
       <SpeedEffects />
@@ -71,6 +80,7 @@ export default function Scene() {
         <GameWorld />
       </Canvas>
       <HeatMeter />
+      <MultiplayerPanel />
     </KeyboardControls>
   );
 }

@@ -7,7 +7,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useKeyboardControls } from "@react-three/drei";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { Group, Object3D } from "three";
-import { Vector3 } from "three";
+import { Vector3, Quaternion } from "three";
 import { Cable } from "./components/Cable";
 import { ExhaustParticles } from "./components/ExhaustParticles";
 import { DustParticles } from "./components/DustParticles";
@@ -39,13 +39,31 @@ import {
 } from "./systems/visuals";
 import { createCachedNoise } from "./systems/noise";
 
+interface MovementData {
+  x: number;
+  y: number;
+  z: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  rotW: number;
+  heat: number;
+  speedRatio: number;
+  isBoosting: boolean;
+  playerState: string;
+}
+
 interface PodracerControllerProps {
   sphereRadius?: number;
   cableSegments?: number;
   position?: [number, number, number];
   physicsRef?: React.RefObject<RapierRigidBody | null>;
   engineGroupRef?: React.RefObject<Group | null>;
+  onMovement?: (data: MovementData) => void;
 }
+
+// Send network updates at ~20Hz (every 3rd frame at 60fps)
+const NETWORK_SEND_INTERVAL = 3;
 
 export default function PodracerController({
   sphereRadius = 1,
@@ -53,6 +71,7 @@ export default function PodracerController({
   position = [0, 3, 0],
   physicsRef,
   engineGroupRef: externalEngineRef,
+  onMovement,
 }: PodracerControllerProps) {
   const internalRef = useRef<RapierRigidBody>(null);
   const sphereRef = physicsRef ?? internalRef;
@@ -79,6 +98,8 @@ export default function PodracerController({
   const visualsState = useRef(createVisualsState());
   const cameraState = useRef(createCameraState());
   const cachedNoiseRef = useRef(createCachedNoise());
+  const networkFrameCounter = useRef(0);
+  const networkQuaternion = useMemo(() => new Quaternion(), []);
 
   const handleCollision = useCallback((payload: CollisionEnterPayload) => {
     if (!sphereRef.current || !meshGroupRef.current) return;
@@ -181,6 +202,28 @@ export default function PodracerController({
     camera.position.copy(v.worldCamPos);
     updateCameraLookAt(camera, mesh.position, mesh.rotation.y, v.lookAtTarget);
     updateCameraFOV(camera, cameraState.current, physicsResult.speedRatio, delta);
+
+    if (onMovement) {
+      networkFrameCounter.current++;
+      if (networkFrameCounter.current >= NETWORK_SEND_INTERVAL) {
+        networkFrameCounter.current = 0;
+        networkQuaternion.setFromAxisAngle(new Vector3(0, 1, 0), mesh.rotation.y);
+        const { heat, isBoosting } = useGameStore.getState();
+        onMovement({
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          rotX: networkQuaternion.x,
+          rotY: networkQuaternion.y,
+          rotZ: networkQuaternion.z,
+          rotW: networkQuaternion.w,
+          heat,
+          speedRatio: physicsResult.speedRatio,
+          isBoosting,
+          playerState,
+        });
+      }
+    }
   });
 
   return (
