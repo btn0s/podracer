@@ -1,8 +1,6 @@
 {
-  "active_plan": "/Users/btn0s/dev/btn0s/2026/artifacts/games/podracer/.sisyphus/plans/layer-1-juice.md",
-  "started_at": "2026-01-27T05:10:55.770Z",
-  "session_ids": [
-    "ses_402235619ffelj4Y7985wlbn2X"
-  ],
-  "plan_name": "layer-1-juice"
+  "active_plan": "/Users/btn0s/dev/btn0s/2026/artifacts/games/podracer/.sisyphus/plans/multiplayer-colyseus.md",
+  "started_at": "2026-01-28T03:59:35.226Z",
+  "session_ids": ["ses_3fd641e2ffferKUtoXJRhV3nGJ"],
+  "plan_name": "multiplayer-colyseus"
 }

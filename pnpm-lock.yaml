@@ -6,7 +6,11 @@ settings:
 
 importers:
 
-  .:
+  .: {}
+
+  apps/server: {}
+
+  apps/web:
     dependencies:
       '@base-ui/react':
         specifier: ^1.1.0
@@ -93,6 +97,8 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
+
+  packages/shared: {}
 
 packages:
 
