@@ -1,1 +1,3 @@
-[00:00:00.578] Server  LOG     ✓ Ready in 412ms
+[00:00:00.494] Server  LOG     ✓ Ready in 361ms
+[00:00:01.491] Browser LOG     %c * Tone.js v15.1.22 *  background: #000; color: #fff
+[00:00:01.492] Browser WARN    using deprecated parameters for the initialization function; pass a single object instead

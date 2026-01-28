@@ -4,9 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "pnpm --filter @podracer/web dev",
+    "dev:server": "pnpm --filter @podracer/server dev",
+    "dev:all": "pnpm -r --parallel dev",
     "build": "pnpm --filter @podracer/web build",
     "start": "pnpm --filter @podracer/web start",
-    "lint": "pnpm --filter @podracer/web lint",
-    "dev:all": "pnpm -r --parallel dev"
+    "lint": "pnpm --filter @podracer/web lint"
   }
 }
